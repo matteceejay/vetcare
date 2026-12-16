@@ -43,7 +43,7 @@ spec:
     spec:
       project: default
       source:
-        repoURL: https://github.com/your-github-user/vetcare.git
+        repoURL: https://github.com/matteceejay/vetcare.git
         targetRevision: main
         path: gitops/charts/service
         helm:

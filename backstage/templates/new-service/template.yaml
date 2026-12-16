@@ -65,7 +65,7 @@ spec:
       name: Open a pull request
       action: publish:github:pull-request
       input:
-        repoUrl: github.com?owner=your-github-user&repo=vetcare
+        repoUrl: github.com?owner=matteceejay&repo=vetcare
         branchName: new-service-${{ parameters.name }}
         title: "New service: ${{ parameters.name }} (team ${{ parameters.team }})"
         description: |

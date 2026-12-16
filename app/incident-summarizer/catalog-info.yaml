@@ -4,7 +4,7 @@ metadata:
   name: incident-summarizer
   description: Writes a first-draft incident report with Claude when an alert fires
   annotations:
-    github.com/project-slug: your-github-user/vetcare
+    github.com/project-slug: matteceejay/vetcare
 spec:
   type: service
   lifecycle: production

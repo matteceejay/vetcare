@@ -4,8 +4,8 @@ metadata:
   name: vetcare-api
   description: Booking API and website for VetCare (vaccination, grooming, surgery, ...)
   annotations:
-    github.com/project-slug: your-github-user/vetcare
-    backstage.io/source-location: url:https://github.com/your-github-user/vetcare/tree/main/app/vetcare-api
+    github.com/project-slug: matteceejay/vetcare
+    backstage.io/source-location: url:https://github.com/matteceejay/vetcare/tree/main/app/vetcare-api
   links:
     - { url: http://localhost:3000/d/vetcare-spike, title: Grafana dashboard }
     - { url: http://localhost:8080/applications/argocd/vetcare-api, title: Argo CD }

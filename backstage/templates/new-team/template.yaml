@@ -38,7 +38,7 @@ spec:
       name: Open a pull request
       action: publish:github:pull-request
       input:
-        repoUrl: github.com?owner=your-github-user&repo=vetcare
+        repoUrl: github.com?owner=matteceejay&repo=vetcare
         branchName: new-team-${{ parameters.name }}
         title: "New team: ${{ parameters.name }}"
         description: Created from the Backstage new-team template.

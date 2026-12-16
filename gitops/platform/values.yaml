@@ -5,8 +5,8 @@ region: us-east-1
 accountId: "000000000000"
 vpcId: ""
 lbSubnetCidrs: [10.10.48.0/24, 10.10.49.0/24, 10.10.50.0/24]
-repoURL: https://github.com/your-github-user/vetcare.git
-githubRepo: your-github-user/vetcare
+repoURL: https://github.com/matteceejay/vetcare.git
+githubRepo: matteceejay/vetcare
 targetRevision: main
 karpenter: { nodeRole: "", capacityTypes: [spot, on-demand] }
 rds: { host: "", secretArn: "" }
