@@ -1,0 +1,7 @@
+# staging only. CI writes the image block; do not edit it by hand.
+image:
+  repository: ""
+  digest: ""
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 20

@@ -1,0 +1,7 @@
+name: sre
+description: Site reliability team (incident tooling)
+budgetUSD: 30
+quota:
+  cpu: "4"
+  memory: 8Gi
+  pods: "20"

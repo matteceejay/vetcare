@@ -1,0 +1,4 @@
+apiVersion: v2
+name: platform
+description: Root app (app-of-apps). Every platform component and every team app comes from here.
+version: 1.0.0

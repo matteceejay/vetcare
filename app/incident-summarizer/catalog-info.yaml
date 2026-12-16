@@ -1,0 +1,12 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: incident-summarizer
+  description: Writes a first-draft incident report with Claude when an alert fires
+  annotations:
+    github.com/project-slug: your-github-user/vetcare
+spec:
+  type: service
+  lifecycle: production
+  owner: sre
+  system: vetcare

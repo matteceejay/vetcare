@@ -1,0 +1,70 @@
+# Golden path defaults. A team usually only sets image, port and maybe env.
+# Every setting below is safe for production.
+
+image:
+  repository: ""    # written by CI, e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com/vetcare/vetcare-api
+  digest: ""        # written by CI, e.g. sha256:abc...  (we deploy by digest, never by "latest")
+
+port: 8080
+env: {}             # plain environment variables, KEY: value
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 256Mi }
+
+probes:
+  liveness: /healthz
+  readiness: /readyz
+
+# Scaling. HPA adds pods when average CPU goes over cpuPercent; Karpenter adds nodes for those pods.
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 20
+  cpuPercent: 70
+
+# Canary release with automatic rollback when the error rate goes up.
+canary:
+  steps:
+    - setWeight: 20
+    - pause: { duration: 2m }
+    - setWeight: 50
+    - pause: { duration: 2m }
+  successRate: 0.95   # roll back if fewer than 95% of the canary's requests succeed
+
+ingress:
+  enabled: false
+  path: /
+
+metrics:
+  enabled: true
+  path: /metrics
+
+tracing:
+  enabled: true
+
+# Creates a Postgres database and user for this service on the shared RDS instance.
+database:
+  enabled: false
+
+secrets:
+  # Copy secrets from AWS Secrets Manager. Keys must start with teams/<your-namespace>/
+  #   STRIPE_KEY: { key: teams/vetcare/stripe, property: api_key }
+  fromAws: {}
+  # Random passwords generated once in the cluster, e.g. [SESSION_SECRET]
+  generated: []
+
+# Cost settings: run on cheaper Graviton (ARM) and Spot nodes.
+graviton: true
+spot: true
+
+# Recommend right-sized CPU and memory (shown by `kubectl describe vpa`). Never changes pods by itself.
+vpa:
+  enabled: true
+
+# Filled in by the platform (ApplicationSet). Teams do not set these.
+global:
+  env: dev
+  rdsHost: ""
+  rdsSecretArn: ""
+  prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring:9090
+  otelEndpoint: http://opentelemetry-collector.observability:4317

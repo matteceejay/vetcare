@@ -1,0 +1,84 @@
+# SLOs for every golden-path service (any app exposing http_requests_total):
+#   Availability: 99.5% of requests are not 5xx      -> error budget 0.5%
+#   Latency:      99% of requests finish under 500 ms -> budget 1%
+# Burn-rate alerts (Google SRE workbook): page when the budget burns 14.4x too fast (1h + 5m windows),
+# open a ticket when it burns 6x too fast (6h + 30m windows).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: slo
+  namespace: monitoring
+spec:
+  groups:
+    - name: slo-recording
+      rules:
+        {{- range $w := list "5m" "30m" "1h" "6h" }}
+        - record: slo:errors:ratio_rate{{ $w }}
+          expr: |
+            sum by (namespace, service) (rate(http_requests_total{status=~"5.."}[{{ $w }}]))
+            / sum by (namespace, service) (rate(http_requests_total[{{ $w }}]))
+        - record: slo:slow:ratio_rate{{ $w }}
+          expr: |
+            1 - (
+              sum by (namespace, service) (rate(http_request_duration_seconds_bucket{le="0.5"}[{{ $w }}]))
+              / sum by (namespace, service) (rate(http_request_duration_seconds_count[{{ $w }}]))
+            )
+        {{- end }}
+    - name: slo-alerts
+      rules:
+        - alert: AvailabilityBudgetFastBurn
+          expr: slo:errors:ratio_rate1h > (14.4 * 0.005) and slo:errors:ratio_rate5m > (14.4 * 0.005)
+          for: 2m
+          labels: { severity: critical, slo: availability }
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} is burning its error budget 14x too fast"
+        - alert: AvailabilityBudgetSlowBurn
+          expr: slo:errors:ratio_rate6h > (6 * 0.005) and slo:errors:ratio_rate30m > (6 * 0.005)
+          for: 15m
+          labels: { severity: warning, slo: availability }
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} is burning its error budget 6x too fast"
+        - alert: LatencyBudgetFastBurn
+          expr: slo:slow:ratio_rate1h > (14.4 * 0.01) and slo:slow:ratio_rate5m > (14.4 * 0.01)
+          for: 2m
+          labels: { severity: critical, slo: latency }
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} is too slow (latency budget burning 14x)"
+        - alert: LatencyBudgetSlowBurn
+          expr: slo:slow:ratio_rate6h > (6 * 0.01) and slo:slow:ratio_rate30m > (6 * 0.01)
+          for: 15m
+          labels: { severity: warning, slo: latency }
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} is too slow (latency budget burning 6x)"
+---
+# FinOps: monthly cost estimate per namespace from OpenCost's per-node prices
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cost
+  namespace: monitoring
+spec:
+  groups:
+    - name: cost
+      rules:
+        - record: namespace:cost_usd_per_month:estimate
+          expr: |
+            sum by (namespace) (
+              container_cpu_allocation * on(node) group_left() max by (node) (node_cpu_hourly_cost)
+              + container_memory_allocation_bytes / 1073741824 * on(node) group_left() max by (node) (node_ram_hourly_cost)
+            ) * 730
+---
+# DORA: change failure rate from Argo Rollouts (aborted vs completed releases)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: dora
+  namespace: monitoring
+spec:
+  groups:
+    - name: dora
+      rules:
+        - record: dora:deployments:increase7d
+          expr: sum(increase(rollout_events_total{reason="RolloutCompleted"}[7d])) + sum(increase(rollout_events_total{reason="RolloutAborted"}[7d]))
+        - record: dora:change_failure_rate:7d
+          expr: sum(increase(rollout_events_total{reason="RolloutAborted"}[7d])) / clamp_min(dora:deployments:increase7d, 1)

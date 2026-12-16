@@ -1,0 +1,113 @@
+{{- range $path, $_ := .Files.Glob "teams/*.yaml" }}
+{{- $t := $.Files.Get $path | fromYaml }}
+{{- $ns := $t.name }}
+# ---------------- team: {{ $ns }} ----------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    team: {{ $ns }}
+    # Kubernetes blocks privileged / root containers in team namespaces
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: team-quota
+  namespace: {{ $ns }}
+spec:
+  hard:
+    requests.cpu: {{ $t.quota.cpu | quote }}
+    requests.memory: {{ $t.quota.memory }}
+    limits.memory: {{ $t.quota.memory }}
+    pods: {{ $t.quota.pods | quote }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: {{ $ns }}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 100m, memory: 128Mi }
+      default: { memory: 256Mi }
+---
+# Deny all incoming traffic, then allow: same namespace, monitoring, and the load balancer.
+# Pods of other teams are NOT allowed. (On EKS, kubelet health probes from the node are always allowed.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [monitoring]   # Prometheus scraping and Alertmanager webhooks
+        {{- range $.Values.lbSubnetCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+---
+# People who assume the team's IAM role are in group team-{{ $ns }}: full edit rights here, nothing elsewhere
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: team-edit
+  namespace: {{ $ns }}
+subjects:
+  - kind: Group
+    name: team-{{ $ns }}
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: edit
+  apiGroup: rbac.authorization.k8s.io
+---
+# Argo CD project: the team's apps can only deploy into its own namespace and cannot touch the guardrails
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ $ns }}
+  namespace: argocd
+spec:
+  description: {{ $t.description | quote }}
+  sourceRepos: [{{ $.Values.repoURL | quote }}]
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: {{ $ns }}
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: rbac.authorization.k8s.io, kind: RoleBinding }
+    - { group: rbac.authorization.k8s.io, kind: Role }
+---
+# FinOps: warn the team when this month's cost is heading over budget (cost data from OpenCost)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: budget-{{ $ns }}
+  namespace: monitoring
+spec:
+  groups:
+    - name: budget-{{ $ns }}
+      rules:
+        - alert: NamespaceOverBudget
+          expr: namespace:cost_usd_per_month:estimate{namespace="{{ $ns }}"} > {{ $t.budgetUSD }}
+          for: 1h
+          labels: { severity: warning, namespace: {{ $ns }} }
+          annotations:
+            summary: "Team {{ $ns }} is on track to spend more than ${{ $t.budgetUSD }} this month"
+---
+{{- end }}

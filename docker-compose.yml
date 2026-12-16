@@ -1,0 +1,24 @@
+# Run VetCare on your laptop with a real Postgres:  docker compose up --build
+# Then open http://localhost:8080   (port busy? run: VETCARE_PORT=18080 docker compose up --build)
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: vetcare
+      POSTGRES_USER: vetcare
+      POSTGRES_PASSWORD: vetcare
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vetcare"]
+      interval: 3s
+  api:
+    build: app/vetcare-api
+    ports: ["${VETCARE_PORT:-8080}:8080"]
+    environment:
+      DB_HOST: db
+      DB_NAME: vetcare
+      DB_USER: vetcare
+      DB_PASSWORD: vetcare
+      DB_SSLMODE: disable
+      OTEL_SDK_DISABLED: "true"
+    depends_on:
+      db: { condition: service_healthy }

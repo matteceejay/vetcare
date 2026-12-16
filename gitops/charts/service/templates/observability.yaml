@@ -1,0 +1,44 @@
+{{- if include "svc.ready" . }}
+{{- $name := include "svc.name" . }}
+{{- if .Values.metrics.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  labels: {{- include "svc.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "svc.selector" . | nindent 6 }}
+  # lets the canary check look at the new version's pods only
+  podTargetLabels: [rollouts-pod-template-hash]
+  endpoints:
+    - port: http
+      path: {{ .Values.metrics.path }}
+      interval: 15s
+---
+{{- end }}
+# The canary check. Argo Rollouts runs it during every release and rolls back if it fails.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ $name }}-health
+  labels: {{- include "svc.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: success-rate
+      interval: 1m
+      failureLimit: 1
+      successCondition: result[0] >= {{ .Values.canary.successRate }}
+      provider:
+        prometheus:
+          address: {{ .Values.global.prometheusUrl }}
+          # share of non-5xx requests served by the new version; counts as healthy when there is no traffic yet
+          query: |
+            (
+              (sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}",service="{{ $name }}",rollouts_pod_template_hash="{{ "{{args.canary-hash}}" }}",status!~"5.."}[2m])) + 0.001)
+              /
+              (sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}",service="{{ $name }}",rollouts_pod_template_hash="{{ "{{args.canary-hash}}" }}"}[2m])) + 0.001)
+            ) or on() vector(1)
+{{- end }}

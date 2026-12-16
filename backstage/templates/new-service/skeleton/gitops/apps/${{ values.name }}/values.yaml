@@ -1,0 +1,9 @@
+# Chart options: gitops/charts/service/values.yaml
+port: 8080
+ingress:
+  enabled: ${{ values.public }}
+  path: ${{ values.path }}
+database:
+  enabled: ${{ values.database }}
+secrets:
+  generated: ${{ values.secrets | dump }}

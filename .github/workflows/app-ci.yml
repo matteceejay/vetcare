@@ -1,0 +1,157 @@
+# Build, scan, sign and deploy every app under app/<name>/.
+# PRs: tests only. main: tests -> multi-arch image -> SBOM -> Trivy -> Cosign -> SLSA provenance -> deploy to dev (GitOps).
+name: app-ci
+
+on:
+  pull_request:
+    paths: ["app/**"]
+  push:
+    branches: [main]
+    paths: ["app/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-ci-${{ github.ref }}
+
+jobs:
+  find-apps:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 2 }
+      - id: list
+        name: Apps changed in this push (all apps on manual runs)
+        run: |
+          all=$(ls -d app/*/ | xargs -n1 basename)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then apps="$all"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --depth=1 origin "${{ github.base_ref }}"
+            apps=$(git diff --name-only "origin/${{ github.base_ref }}" HEAD -- app | cut -d/ -f2 | sort -u)
+          else apps=$(git diff --name-only HEAD~1 HEAD -- app | cut -d/ -f2 | sort -u); fi
+          json=$(for a in $apps; do [ -f "app/$a/Dockerfile" ] && echo "$a"; done | jq -R . | jq -sc .)
+          echo "apps=$json" >> "$GITHUB_OUTPUT"; echo "apps: $json"
+
+  test:
+    needs: find-apps
+    if: needs.find-apps.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { app: "${{ fromJson(needs.find-apps.outputs.apps) }}" }
+    defaults:
+      run: { working-directory: "app/${{ matrix.app }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14" }
+      - run: pip install -r requirements.txt pytest httpx
+      - run: if [ -d tests ]; then pytest -q tests; else echo "no tests"; fi
+
+  build:
+    needs: [find-apps, test]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1   # each job commits to gitops/, one at a time avoids push conflicts
+      matrix: { app: "${{ fromJson(needs.find-apps.outputs.apps) }}" }
+    permissions:
+      contents: write        # commit the new image digest to gitops/
+      id-token: write        # OIDC: AWS login and Cosign keyless signing
+      attestations: write    # SLSA provenance
+      packages: write        # copy of the image on GHCR for the AKS cluster
+    env:
+      REPO_NAME: vetcare/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Make sure the ECR repository exists (new services need nothing from the platform team)
+        run: |
+          aws ecr describe-repositories --repository-names "$REPO_NAME" >/dev/null 2>&1 || \
+            aws ecr create-repository --repository-name "$REPO_NAME" --image-scanning-configuration scanOnPush=true >/dev/null
+          aws ecr put-lifecycle-policy --repository-name "$REPO_NAME" --lifecycle-policy-text \
+            '{"rules":[{"rulePriority":1,"description":"keep 30","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}' >/dev/null
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "GHCR=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.app }}" >> "$GITHUB_ENV"   # GHCR names must be lowercase
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - id: build
+        name: Build multi-arch image (amd64 + arm64 for Graviton)
+        uses: docker/build-push-action@v7
+        with:
+          context: app/${{ matrix.app }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.REPO_NAME }}:${{ github.sha }}
+            ${{ env.GHCR }}:${{ github.sha }}
+
+      - name: Set image reference
+        run: echo "IMAGE=${{ steps.ecr.outputs.registry }}/${REPO_NAME}@${{ steps.build.outputs.digest }}" >> "$GITHUB_ENV"
+
+      - name: Install Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/contrib/install.sh | sh -s -- -b /usr/local/bin v0.76.2
+      - uses: sigstore/cosign-installer@v4.1.4
+
+      - name: SBOM (CycloneDX)
+        run: trivy image --format cyclonedx --output sbom.cdx.json "$IMAGE"
+
+      - name: Vulnerability scan (fail on CRITICAL with a fix available)
+        run: |
+          trivy image --format cosign-vuln --output vuln.json "$IMAGE"
+          trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+
+      - name: Sign image and attach SBOM + scan (Cosign keyless, no keys to manage)
+        run: |
+          cosign sign --yes "$IMAGE"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE"
+          cosign attest --yes --type vuln --predicate vuln.json "$IMAGE"
+
+      - name: SLSA build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.ecr.outputs.registry }}/${{ env.REPO_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: supply-chain-${{ matrix.app }}
+          path: |
+            sbom.cdx.json
+            vuln.json
+
+      - name: Deploy to dev (write digest to Git; Argo CD does the rest)
+        run: |
+          f="gitops/apps/${{ matrix.app }}/values-dev.yaml"
+          [ -f "$f" ] || { echo "no $f, skipping deploy"; exit 0; }
+          yq -i ".image.repository = \"${{ steps.ecr.outputs.registry }}/${REPO_NAME}\" | .image.digest = \"${{ steps.build.outputs.digest }}\"" "$f"
+          aks="gitops/apps/${{ matrix.app }}/values-aks.yaml"
+          if [ -f "$aks" ]; then
+            yq -i ".image.repository = \"$GHCR\" | .image.digest = \"${{ steps.build.outputs.digest }}\"" "$aks"
+            git add "$aks"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$f"
+          git commit -m "deploy ${{ matrix.app }} ${GITHUB_SHA::7} to dev"
+          git pull --rebase origin main
+          git push origin HEAD:main

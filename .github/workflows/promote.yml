@@ -1,0 +1,61 @@
+# Promote the exact image running in one environment to the next one.
+# The image is verified (signature + provenance) before it is promoted.
+# Add required reviewers to the "prod" GitHub environment for a manual approval gate.
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App folder name under gitops/apps
+        default: vetcare-api
+      from:
+        type: choice
+        options: [dev, staging]
+      to:
+        type: choice
+        options: [staging, prod]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.to }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read image from ${{ inputs.from }}
+        run: |
+          f="gitops/apps/${{ inputs.app }}/values-${{ inputs.from }}.yaml"
+          echo "REPO=$(yq '.image.repository' "$f")" >> "$GITHUB_ENV"
+          echo "DIGEST=$(yq '.image.digest' "$f")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Verify signature and SLSA provenance before promoting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cosign verify "$REPO@$DIGEST" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/app-ci.yml@refs/heads/main" > /dev/null
+          gh attestation verify "oci://$REPO@$DIGEST" --repo "${{ github.repository }}"
+
+      - name: Write image to ${{ inputs.to }}
+        run: |
+          f="gitops/apps/${{ inputs.app }}/values-${{ inputs.to }}.yaml"
+          yq -i ".image.repository = \"$REPO\" | .image.digest = \"$DIGEST\"" "$f"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "promote ${{ inputs.app }} ${DIGEST:7:12} from ${{ inputs.from }} to ${{ inputs.to }}"
+          git pull --rebase origin main
+          git push origin HEAD:main

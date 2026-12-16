@@ -1,0 +1,3 @@
+# Read by the ApplicationSet in gitops/platform. One folder = one deployed service.
+name: vetcare-api
+team: vetcare        # namespace and Argo CD project the service lives in

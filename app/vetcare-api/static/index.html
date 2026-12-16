@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VetCare</title>
+  <style>
+    :root { --green: #0f766e; --ink: #1f2933; --muted: #52606d; --bg: #f5f7f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: var(--ink); background: var(--bg); }
+    header { background: var(--green); color: #fff; padding: 2.5rem 1.5rem; }
+    header h1 { margin: 0 0 .4rem; font-size: 2rem; }
+    header p { margin: 0; opacity: .9; }
+    .banner { background: #fef3c7; color: #78350f; padding: .8rem 1.5rem; font-weight: 600; }
+    main { max-width: 1000px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.5rem; grid-template-columns: 1fr 340px; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    h2 { margin-top: 0; }
+    .grid { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+    .card { background: #fff; border: 1px solid #e4e7eb; border-radius: 10px; padding: 1rem; cursor: pointer; }
+    .card:hover, .card.selected { border-color: var(--green); box-shadow: 0 0 0 2px #99f6e4; }
+    .card b { display: block; margin-bottom: .3rem; }
+    .card span { color: var(--muted); font-size: .9rem; }
+    form { background: #fff; border: 1px solid #e4e7eb; border-radius: 10px; padding: 1rem; display: grid; gap: .6rem; align-self: start; }
+    label { font-size: .85rem; color: var(--muted); display: grid; gap: .2rem; }
+    input, select, button { font: inherit; padding: .55rem; border: 1px solid #cbd2d9; border-radius: 6px; }
+    button { background: var(--green); color: #fff; border: 0; cursor: pointer; font-weight: 600; }
+    #msg { min-height: 1.2rem; font-size: .9rem; }
+    footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>VetCare</h1>
+    <p>Everything your dog or cat needs, from vaccinations to surgery.</p>
+  </header>
+  <div class="banner">Rabies vaccination drive this week. Book your slot early.</div>
+  <main>
+    <section>
+      <h2>Our services</h2>
+      <div class="grid" id="services"></div>
+    </section>
+    <form id="book">
+      <h2>Book an appointment</h2>
+      <label>Service <select name="service_id" id="service" required></select></label>
+      <label>Your name <input name="owner_name" required></label>
+      <label>Email <input name="owner_email" type="email" required></label>
+      <label>Pet name <input name="pet_name" required></label>
+      <label>Pet <select name="species"><option value="dog">Dog</option><option value="cat">Cat</option></select></label>
+      <label>Date and time <input name="start_time" type="datetime-local" required></label>
+      <button type="submit">Book now</button>
+      <div id="msg"></div>
+    </form>
+  </main>
+  <footer id="version"></footer>
+  <script>
+    const list = document.getElementById('services');
+    const select = document.getElementById('service');
+    fetch('/api/services').then(r => r.json()).then(services => {
+      for (const s of services) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `<b>${s.name}</b><span>$${s.price}${s.minutes ? ' · ' + s.minutes + ' min' : ''}</span>`;
+        card.onclick = () => { select.value = s.id; document.querySelectorAll('.card').forEach(c => c.classList.remove('selected')); card.classList.add('selected'); };
+        list.appendChild(card);
+        select.add(new Option(s.name, s.id));
+      }
+      select.value = 'vaccination';
+    });
+    fetch('/api/info').then(r => r.json()).then(i => { document.getElementById('version').textContent = `version ${i.version}`; });
+
+    document.getElementById('book').onsubmit = async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      data.start_time = new Date(data.start_time).toISOString();
+      const msg = document.getElementById('msg');
+      const res = await fetch('/api/appointments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      msg.textContent = res.ok ? `Booked. See you and ${data.pet_name} soon.` : 'Sorry, booking failed. Please try again.';
+      msg.style.color = res.ok ? 'var(--green)' : '#b91c1c';
+      if (res.ok) e.target.reset();
+    };
+  </script>
+</body>
+</html>

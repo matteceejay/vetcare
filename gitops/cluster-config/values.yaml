@@ -1,0 +1,9 @@
+# Filled in by gitops/platform
+env: dev
+clusterName: ""
+region: us-east-1
+karpenter:
+  nodeRole: ""
+  capacityTypes: [spot, on-demand]
+features:
+  chaos: false

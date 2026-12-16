@@ -1,0 +1,12 @@
+# Everything Backstage shows. Backstage reads this file from GitHub.
+apiVersion: backstage.io/v1alpha1
+kind: Location
+metadata:
+  name: vetcare-platform
+spec:
+  targets:
+    - ./org.yaml
+    - ./templates/new-service/template.yaml
+    - ./templates/new-team/template.yaml
+    - ../app/vetcare-api/catalog-info.yaml
+    - ../app/incident-summarizer/catalog-info.yaml

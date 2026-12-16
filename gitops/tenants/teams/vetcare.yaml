@@ -1,0 +1,8 @@
+# One file per team. Argo CD (gitops/tenants) and Terraform (team IAM role) both read it.
+name: vetcare
+description: VetCare booking product team
+budgetUSD: 150        # monthly; an alert fires when the namespace is on track to cost more
+quota:
+  cpu: "40"
+  memory: 80Gi
+  pods: "150"

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: policies
+description: Kyverno admission policies (supply chain and basic hygiene)
+version: 1.0.0

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: tenants
+description: Namespaces, guardrails and access for every team in teams/
+version: 1.0.0

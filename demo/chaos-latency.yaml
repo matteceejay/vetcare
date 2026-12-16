@@ -1,0 +1,18 @@
+# Makes every VetCare pod 600 ms slower for 10 minutes.
+# Expected: latency SLO burn-rate alert fires -> Alertmanager -> incident-summarizer opens a GitHub issue.
+#   kubectl apply -f demo/chaos-latency.yaml      (stop early: kubectl delete -f demo/chaos-latency.yaml)
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: vetcare-slow-network
+  namespace: chaos-mesh
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces: [vetcare]
+    labelSelectors: { app.kubernetes.io/name: vetcare-api }
+  delay:
+    latency: 600ms
+    jitter: 50ms
+  duration: 10m

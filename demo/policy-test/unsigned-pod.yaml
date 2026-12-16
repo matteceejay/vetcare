@@ -1,0 +1,20 @@
+# An image from our ECR that did NOT go through the pipeline (no signature, no scan).
+# Kyverno should refuse it in staging/prod (Enforce) and report it in dev (Audit).
+# Replace ACCOUNT_ID and push an image first (see docs/02-demo-guide.md, section 4).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: unsigned-test
+  namespace: vetcare
+spec:
+  containers:
+    - name: app
+      image: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/vetcare/vetcare-api:unsigned
+      resources:
+        requests: { cpu: 50m, memory: 64Mi }
+        limits: { memory: 128Mi }
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        capabilities: { drop: [ALL] }
+        seccompProfile: { type: RuntimeDefault }

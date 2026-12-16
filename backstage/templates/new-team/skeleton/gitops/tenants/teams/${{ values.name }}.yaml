@@ -1,0 +1,7 @@
+name: ${{ values.name }}
+description: ${{ values.description }}
+budgetUSD: ${{ values.budget }}
+quota:
+  cpu: "${{ values.cpu }}"
+  memory: ${{ values.memory }}Gi
+  pods: "${{ values.pods }}"

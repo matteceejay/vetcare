@@ -1,0 +1,58 @@
+# Multi-cloud GitOps: the Argo CD on EKS also deploys to every cluster labelled cloud=azure.
+# Register AKS first:  argocd cluster add vetcare-aks --name aks --label cloud=azure
+# Then:                kubectl apply -f gitops/multicluster/aks.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: azure-argo-rollouts
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - clusters:
+        selector:
+          matchLabels: { cloud: azure }
+  template:
+    metadata:
+      name: '{{.name}}-argo-rollouts'
+    spec:
+      project: default
+      source:
+        repoURL: https://argoproj.github.io/argo-helm
+        chart: argo-rollouts
+        targetRevision: 2.44.1
+      destination: { server: '{{.server}}', namespace: argo-rollouts }
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: azure-vetcare-api
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - clusters:
+        selector:
+          matchLabels: { cloud: azure }
+  template:
+    metadata:
+      name: '{{.name}}-vetcare-api'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/your-github-user/vetcare.git
+        targetRevision: main
+        path: gitops/charts/service
+        helm:
+          releaseName: vetcare-api
+          valueFiles:
+            - ../../apps/vetcare-api/values.yaml
+            - ../../apps/vetcare-api/values-aks.yaml
+      destination: { server: '{{.server}}', namespace: vetcare }
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }   # drift on AKS is fixed the same way as on EKS
+        syncOptions: [CreateNamespace=true]
+        retry: { limit: 10, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

@@ -1,0 +1,48 @@
+# Self-service team onboarding. One merged PR gives a team:
+# a namespace with quotas and network isolation, an Argo CD project, an IAM role that can only
+# reach that namespace, and a monthly cost budget alert.
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: new-team
+  title: New team (namespace + access + budget)
+  description: Onboard a team onto the platform with its own isolated namespace.
+  tags: [platform]
+spec:
+  owner: platform
+  type: team
+  parameters:
+    - title: Team
+      required: [name, description]
+      properties:
+        name: { title: Team name, type: string, pattern: "^[a-z][a-z0-9-]{2,20}$" }
+        description: { title: What the team does, type: string }
+        budget: { title: Monthly budget (USD), type: number, default: 100 }
+        cpu: { title: CPU quota (cores), type: number, default: 10 }
+        memory: { title: Memory quota (GiB), type: number, default: 20 }
+        pods: { title: Max pods, type: number, default: 50 }
+  steps:
+    - id: fetch
+      name: Create the team file
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          budget: ${{ parameters.budget }}
+          cpu: ${{ parameters.cpu }}
+          memory: ${{ parameters.memory }}
+          pods: ${{ parameters.pods }}
+    - id: pr
+      name: Open a pull request
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=your-github-user&repo=vetcare
+        branchName: new-team-${{ parameters.name }}
+        title: "New team: ${{ parameters.name }}"
+        description: Created from the Backstage new-team template.
+  output:
+    links:
+      - title: Pull request
+        url: ${{ steps.pr.output.remoteUrl }}

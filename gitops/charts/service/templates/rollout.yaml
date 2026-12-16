@@ -1,0 +1,110 @@
+{{- if include "svc.ready" . }}
+{{- $name := include "svc.name" . }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ $name }}
+  labels: {{- include "svc.labels" . | nindent 4 }}
+spec:
+  # replicas are owned by the HPA
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {{- include "svc.selector" . | nindent 6 }}
+  strategy:
+    canary:
+      maxSurge: 25%
+      maxUnavailable: 0
+      analysis:
+        templates:
+          - templateName: {{ $name }}-health
+        startingStep: 1
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+      steps: {{- toYaml .Values.canary.steps | nindent 8 }}
+  template:
+    metadata:
+      labels: {{- include "svc.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      nodeSelector:
+        {{- if .Values.graviton }}
+        kubernetes.io/arch: arm64
+        {{- end }}
+        {{- if not .Values.spot }}
+        karpenter.sh/capacity-type: on-demand
+        {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "svc.selector" . | nindent 14 }}
+      containers:
+        - name: app
+          image: {{ include "svc.image" . }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+          env:
+            - name: APP_VERSION
+              value: {{ .Values.image.digest | trunc 19 | quote }}
+            {{- range $k, $v := .Values.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+            {{- if .Values.tracing.enabled }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ $name }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.global.otelEndpoint }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "service.namespace={{ .Release.Namespace }},deployment.environment={{ .Values.global.env }}"
+            {{- else }}
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            {{- end }}
+            {{- if .Values.database.enabled }}
+            - name: DB_HOST
+              value: {{ .Values.global.rdsHost }}
+            - name: DB_NAME
+              value: {{ include "svc.dbName" . }}
+            - name: DB_USER
+              value: {{ include "svc.dbName" . }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $name }}-db, key: password }
+            {{- end }}
+            {{- range $envName, $ref := .Values.secrets.fromAws }}
+            - name: {{ $envName }}
+              valueFrom:
+                secretKeyRef: { name: {{ $name }}-aws, key: {{ $envName }} }
+            {{- end }}
+            {{- range .Values.secrets.generated }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef: { name: {{ $name }}-gen-{{ . | lower | replace "_" "-" }}, key: password }
+            {{- end }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            httpGet: { path: {{ .Values.probes.readiness }}, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: {{ .Values.probes.liveness }}, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

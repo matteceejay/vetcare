@@ -1,0 +1,60 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+parameters:
+  type: gp3
+  encrypted: "true"
+---
+# Lets any namespace pull secrets from AWS Secrets Manager. The IAM role only allows
+# teams/*, platform/* and RDS-managed secrets, and the golden-path chart only lets a team
+# read teams/<its-namespace>/*.
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: aws-secrets-manager
+spec:
+  provider:
+    aws:
+      service: SecretsManager
+      region: {{ .Values.region }}
+---
+# Argo CD metrics feed the DORA dashboard (deployment frequency)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [argocd-metrics, argocd-server-metrics, argocd-repo-server-metrics] }
+  endpoints:
+    - port: http-metrics
+      interval: 30s
+{{- if .Values.features.chaos }}
+---
+# Resilience: kill one random VetCare pod every 30 minutes. Users should never notice.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Schedule
+metadata:
+  name: vetcare-pod-kill
+  namespace: chaos-mesh
+spec:
+  schedule: "*/30 * * * *"
+  type: PodChaos
+  historyLimit: 5
+  concurrencyPolicy: Forbid
+  podChaos:
+    action: pod-kill
+    mode: one
+    selector:
+      namespaces: [vetcare]
+      labelSelectors: { app.kubernetes.io/name: vetcare-api }
+{{- end }}

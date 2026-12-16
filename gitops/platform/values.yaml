@@ -1,0 +1,355 @@
+# Environment facts. Terraform (modules/platform) overrides these for each cluster.
+env: dev
+clusterName: vetcare-dev
+region: us-east-1
+accountId: "000000000000"
+vpcId: ""
+lbSubnetCidrs: [10.10.48.0/24, 10.10.49.0/24, 10.10.50.0/24]
+repoURL: https://github.com/your-github-user/vetcare.git
+githubRepo: your-github-user/vetcare
+targetRevision: main
+karpenter: { nodeRole: "", capacityTypes: [spot, on-demand] }
+rds: { host: "", secretArn: "" }
+velero: { bucket: "" }
+kyvernoMode: Audit
+features: { backstage: false, chaos: false, datadog: false }
+
+# Every platform component. "values" is a template: {{ .Values.x }} is filled from the facts above.
+# wave = install order (CRDs and controllers first). feature = only install when that feature is on.
+components:
+
+  # ---------- wave 0: controllers ----------
+  aws-load-balancer-controller:
+    wave: 0
+    namespace: kube-system
+    repoURL: https://aws.github.io/eks-charts
+    chart: aws-load-balancer-controller
+    version: 3.8.0
+    values: |
+      clusterName: {{ .Values.clusterName }}
+      region: {{ .Values.region }}
+      vpcId: {{ .Values.vpcId }}
+      serviceAccount: { name: aws-load-balancer-controller }
+
+  external-secrets:
+    wave: 0
+    namespace: external-secrets
+    repoURL: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 2.15.0
+    values: |
+      serviceAccount: { name: external-secrets }
+
+  kyverno:
+    wave: 0
+    namespace: kyverno
+    repoURL: https://kyverno.github.io/kyverno
+    chart: kyverno
+    version: 3.10.0
+    values: |
+      admissionController:
+        replicas: {{ if eq .Values.env "prod" }}3{{ else }}1{{ end }}
+        serviceAccount: { name: kyverno-admission-controller }
+      reportsController:
+        serviceAccount: { name: kyverno-reports-controller }
+
+  argo-rollouts:
+    wave: 0
+    namespace: argo-rollouts
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    version: 2.44.1
+    values: |
+      dashboard: { enabled: true }
+      controller:
+        metrics:
+          enabled: true
+          serviceMonitor: { enabled: true }
+
+  vpa:
+    wave: 0
+    namespace: vpa
+    repoURL: https://charts.fairwinds.com/stable
+    chart: vpa
+    version: 5.2.1
+    values: |
+      recommender: { enabled: true }
+      updater: { enabled: false }            # recommend only, never restart pods
+      admissionController: { enabled: false }
+
+  kube-prometheus-stack:
+    wave: 0
+    namespace: monitoring
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    version: 96.2.2
+    values: |
+      prometheus:
+        prometheusSpec:
+          retention: 7d
+          serviceMonitorSelectorNilUsesHelmValues: false
+          podMonitorSelectorNilUsesHelmValues: false
+          ruleSelectorNilUsesHelmValues: false
+          resources: { requests: { cpu: 500m, memory: 2Gi } }
+          storageSpec:
+            volumeClaimTemplate:
+              spec:
+                storageClassName: gp3
+                accessModes: [ReadWriteOnce]
+                resources: { requests: { storage: 30Gi } }
+      alertmanager:
+        config:
+          route:
+            receiver: "null"
+            group_by: [alertname, namespace, service]
+            routes:
+              - receiver: "null"
+                matchers: ['alertname="Watchdog"']
+              - receiver: incident-summarizer      # AI first-draft incident report
+                matchers: ['severity="critical"']
+          receivers:
+            - name: "null"
+            - name: incident-summarizer
+              webhook_configs:
+                - url: http://incident-summarizer.sre/alerts
+                  send_resolved: false
+      kube-state-metrics:
+        metricLabelsAllowlist:
+          - nodes=[karpenter.sh/capacity-type,kubernetes.io/arch,node.kubernetes.io/instance-type]
+      grafana:
+        defaultDashboardsTimezone: browser
+        sidecar:
+          dashboards: { enabled: true, searchNamespace: ALL }
+        additionalDataSources:
+          - name: Loki
+            type: loki
+            uid: loki
+            url: http://loki.observability:3100
+            jsonData:
+              derivedFields:
+                - name: TraceID
+                  matcherRegex: "trace_id=(\\w+)"
+                  datasourceUid: tempo
+                  url: "$${__value.raw}"
+          - name: Tempo
+            type: tempo
+            uid: tempo
+            url: http://tempo.observability:3200
+            jsonData:
+              tracesToLogsV2: { datasourceUid: loki, filterByTraceID: true }
+              serviceMap: { datasourceUid: prometheus }
+
+  # ---------- wave 1: things that need the controllers above ----------
+  cluster-config:
+    wave: 1
+    namespace: kube-system
+    path: gitops/cluster-config
+    values: |
+      env: {{ .Values.env }}
+      clusterName: {{ .Values.clusterName }}
+      region: {{ .Values.region }}
+      karpenter: {{ toJson .Values.karpenter }}
+      features: {{ toJson .Values.features }}
+
+  policies:
+    wave: 1
+    namespace: kyverno
+    path: gitops/policies
+    values: |
+      mode: {{ .Values.kyvernoMode }}
+      githubRepo: {{ .Values.githubRepo }}
+
+  loki:
+    wave: 1
+    namespace: observability
+    repoURL: https://grafana.github.io/helm-charts
+    chart: loki
+    version: 7.7.0
+    values: |
+      deploymentMode: SingleBinary
+      loki:
+        auth_enabled: false
+        commonConfig: { replication_factor: 1 }
+        storage: { type: filesystem }
+        schemaConfig:
+          configs:
+            - from: "2025-01-01"
+              store: tsdb
+              object_store: filesystem
+              schema: v13
+              index: { prefix: loki_index_, period: 24h }
+        limits_config:
+          retention_period: 168h
+          allow_structured_metadata: true
+        compactor:
+          retention_enabled: true
+          delete_request_store: filesystem
+      singleBinary:
+        replicas: 1
+        persistence: { size: 20Gi, storageClass: gp3 }
+      read: { replicas: 0 }
+      write: { replicas: 0 }
+      backend: { replicas: 0 }
+      gateway: { enabled: false }
+      chunksCache: { enabled: false }
+      resultsCache: { enabled: false }
+      lokiCanary: { enabled: false }
+      test: { enabled: false }
+
+  tempo:
+    wave: 1
+    namespace: observability
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: tempo
+    version: 3.2.2
+    values: |
+      tempo:
+        retention: 72h
+        receivers:
+          otlp:
+            protocols:
+              grpc: { endpoint: "0.0.0.0:4317" }
+              http: { endpoint: "0.0.0.0:4318" }
+      persistence: { enabled: true, size: 10Gi, storageClassName: gp3 }
+
+  opentelemetry-collector:
+    wave: 1
+    namespace: observability
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    version: 0.185.0
+    values: |
+      mode: daemonset
+      image: { repository: otel/opentelemetry-collector-contrib }
+      presets:
+        logsCollection: { enabled: true }        # every pod's stdout -> Loki
+        kubernetesAttributes: { enabled: true }  # adds namespace, pod, deployment labels
+      service: { enabled: true }
+      {{- if .Values.features.datadog }}
+      extraEnvs:
+        - name: DD_API_KEY
+          valueFrom: { secretKeyRef: { name: datadog, key: api-key } }
+      {{- end }}
+      config:
+        exporters:
+          otlp_grpc/tempo:
+            endpoint: tempo.observability:4317
+            tls: { insecure: true }
+          otlp_http/loki:
+            endpoint: http://loki.observability:3100/otlp
+          {{- if .Values.features.datadog }}
+          datadog:
+            api: { key: "${env:DD_API_KEY}" }
+          {{- end }}
+        service:
+          pipelines:
+            traces:
+              receivers: [otlp]
+              processors: [memory_limiter, batch]
+              exporters: [otlp_grpc/tempo{{ if .Values.features.datadog }}, datadog{{ end }}]
+            logs:
+              receivers: [otlp]
+              processors: [memory_limiter, batch]
+              exporters: [otlp_http/loki{{ if .Values.features.datadog }}, datadog{{ end }}]
+
+  opencost:
+    wave: 1
+    namespace: opencost
+    repoURL: https://opencost.github.io/opencost-helm-chart
+    chart: opencost
+    version: 2.5.36
+    values: |
+      opencost:
+        exporter:
+          defaultClusterId: {{ .Values.clusterName }}
+        prometheus:
+          internal:
+            serviceName: kube-prometheus-stack-prometheus
+            namespaceName: monitoring
+            port: 9090
+        metrics:
+          serviceMonitor: { enabled: true }
+        ui: { enabled: true }
+
+  velero:
+    wave: 1
+    namespace: velero
+    repoURL: https://vmware-tanzu.github.io/helm-charts
+    chart: velero
+    version: 12.2.6
+    values: |
+      initContainers:
+        - name: velero-plugin-for-aws
+          image: velero/velero-plugin-for-aws:v1.14.5
+          volumeMounts: [{ mountPath: /target, name: plugins }]
+      credentials: { useSecret: false }          # AWS access comes from EKS Pod Identity
+      serviceAccount: { server: { name: velero } }
+      snapshotsEnabled: false                    # app data lives in RDS; we back up Kubernetes objects
+      configuration:
+        backupStorageLocation:
+          - name: default
+            provider: aws
+            bucket: {{ .Values.velero.bucket }}
+            config: { region: {{ .Values.region }} }
+      schedules:
+        team-namespaces-hourly:
+          schedule: "0 * * * *"
+          template:
+            ttl: 72h
+            includedNamespaces: [vetcare, sre]
+        whole-cluster-daily:
+          schedule: "0 2 * * *"
+          template:
+            ttl: 720h
+            excludedNamespaces: [kube-system, kube-public, kube-node-lease]
+
+  chaos-mesh:
+    wave: 1
+    feature: chaos
+    namespace: chaos-mesh
+    repoURL: https://charts.chaos-mesh.org
+    chart: chaos-mesh
+    version: 2.8.10
+    values: |
+      chaosDaemon:
+        runtime: containerd
+        socketPath: /run/containerd/containerd.sock
+
+  # ---------- wave 2: teams and the developer portal ----------
+  tenants:
+    wave: 2
+    namespace: argocd
+    path: gitops/tenants
+    values: |
+      repoURL: {{ .Values.repoURL }}
+      lbSubnetCidrs: {{ toJson .Values.lbSubnetCidrs }}
+
+  backstage:
+    wave: 2
+    feature: backstage
+    namespace: backstage
+    repoURL: https://backstage.github.io/charts
+    chart: backstage
+    version: 2.13.0
+    values: |
+      postgresql: { enabled: false }
+      backstage:
+        extraEnvVarsSecrets: [backstage-github]
+        appConfig:
+          app: { baseUrl: http://localhost:7007 }
+          backend:
+            baseUrl: http://localhost:7007
+            database: { client: better-sqlite3, connection: ":memory:" }
+          auth:
+            providers:
+              guest: { dangerouslyAllowOutsideDevelopment: true }
+          integrations:
+            github:
+              - host: github.com
+                token: ${GITHUB_TOKEN}
+          catalog:
+            rules:
+              - allow: [Component, System, API, Resource, Location, Template, Group, User, Domain]
+            locations:
+              - type: url
+                target: https://github.com/{{ .Values.githubRepo }}/blob/{{ .Values.targetRevision }}/backstage/catalog.yaml

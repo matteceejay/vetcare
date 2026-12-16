@@ -1,0 +1,3 @@
+# Filled in by gitops/platform
+mode: Audit            # Audit = report only, Enforce = block
+githubRepo: your-github-user/vetcare

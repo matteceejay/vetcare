@@ -1,0 +1,4 @@
+# Filled in by gitops/platform
+repoURL: ""
+# Public subnets of the VPC. Only the load balancer lives there, so only it may reach team pods from outside.
+lbSubnetCidrs: []

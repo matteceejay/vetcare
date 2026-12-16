@@ -1,0 +1,96 @@
+{{- $action := ternary "Deny" "Audit" (eq .Values.mode "Enforce") }}
+{{- $subject := printf "^https://github\\.com/%s/\\.github/workflows/app-ci\\.yml@refs/heads/main$" (.Values.githubRepo | replace "." "\\.") }}
+# 1. Only run images that our own GitHub Actions pipeline signed (Cosign keyless),
+#    and whose signed Trivy scan shows zero CRITICAL vulnerabilities.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-signed-and-scanned-images
+spec:
+  validationActions: [{{ $action }}]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: team, operator: Exists }]   # every team namespace
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "*.dkr.ecr.*.amazonaws.com/vetcare/*"
+  validationConfigurations:
+    mutateDigest: true
+    verifyDigest: true
+    required: true
+  credentials:
+    providers: [amazon]        # Kyverno reads ECR with its own IAM role (Pod Identity)
+  attestors:
+    - name: pipeline
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: {{ $subject | quote }}
+        ctlog:
+          url: https://rekor.sigstore.dev
+  attestations:
+    - name: vuln
+      intoto:
+        type: https://cosign.sigstore.dev/attestation/vuln/v1
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.pipeline])).all(e, e > 0)
+      message: "Image is not signed by the VetCare CI pipeline."
+    - expression: >-
+        images.containers.map(image, verifyAttestationSignatures(image, attestations.vuln, [attestors.pipeline])).all(e, e > 0)
+      message: "Image has no signed vulnerability scan."
+    - expression: >-
+        images.containers.map(image,
+          extractPayload(image, attestations.vuln).predicate.scanner.result.?Results.orValue([]).all(r,
+            r.?Vulnerabilities.orValue([]).all(v, v.Severity != 'CRITICAL'))).all(e, e)
+      message: "Image has CRITICAL vulnerabilities."
+---
+# 2. Images must be pinned. "latest" can change under you and breaks rollbacks.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: disallow-latest-tag
+spec:
+  validationActions: [{{ $action }}]
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: team, operator: Exists }]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, c.image.contains('@') || (c.image.contains(':') && !c.image.endsWith(':latest')))
+      message: "Use a version tag or digest, not 'latest'."
+---
+# 3. Every container needs CPU/memory requests and a memory limit (keeps nodes stable and costs predictable).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-requests-and-limits
+spec:
+  validationActions: [{{ $action }}]
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: team, operator: Exists }]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          has(c.resources) && has(c.resources.requests) && has(c.resources.limits) &&
+          'cpu' in c.resources.requests && 'memory' in c.resources.requests && 'memory' in c.resources.limits)
+      message: "Set resources.requests.cpu, resources.requests.memory and resources.limits.memory."

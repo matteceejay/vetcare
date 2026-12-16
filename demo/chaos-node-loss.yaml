@@ -1,0 +1,15 @@
+# Failover drill: kill all VetCare pods on one availability zone's worth of capacity.
+# Expected: pods are rescheduled on other nodes/zones, Karpenter adds capacity, users see few or no errors.
+#   kubectl apply -f demo/chaos-node-loss.yaml
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: vetcare-half-pods-down
+  namespace: chaos-mesh
+spec:
+  action: pod-kill
+  mode: fixed-percent
+  value: "50"
+  selector:
+    namespaces: [vetcare]
+    labelSelectors: { app.kubernetes.io/name: vetcare-api }

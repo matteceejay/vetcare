@@ -1,0 +1,10 @@
+# Settings for every environment. Chart options: gitops/charts/service/values.yaml
+port: 8080
+ingress:
+  enabled: true
+  path: /
+database:
+  enabled: true
+resources:
+  requests: { cpu: 100m, memory: 160Mi }
+  limits: { memory: 320Mi }

@@ -1,0 +1,78 @@
+# Golden path: a new production-ready service in one form.
+# Creates app code + Dockerfile + tests + Kubernetes settings and opens a pull request.
+# After merge: CI builds, scans and signs the image; Argo CD deploys it. No platform ticket.
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: new-service
+  title: New service (Python, golden path)
+  description: Web service with CI/CD, canary releases, autoscaling, metrics, tracing, and optional database and secrets.
+  tags: [python, recommended]
+spec:
+  owner: platform
+  type: service
+  parameters:
+    - title: About the service
+      required: [name, team, description]
+      properties:
+        name:
+          title: Name
+          type: string
+          pattern: "^[a-z][a-z0-9-]{2,30}$"
+          ui:help: lowercase letters, numbers and dashes, e.g. pet-reminders
+        team:
+          title: Owning team (namespace)
+          type: string
+          enum: [vetcare, sre]
+        description:
+          title: Short description
+          type: string
+    - title: What does it need?
+      properties:
+        database:
+          title: Postgres database
+          type: boolean
+          default: false
+        public:
+          title: Reachable from the internet
+          type: boolean
+          default: false
+        path:
+          title: URL path (if public)
+          type: string
+          default: /
+        secrets:
+          title: Generated secret names (e.g. SESSION_SECRET)
+          type: array
+          items: { type: string, pattern: "^[A-Z][A-Z0-9_]+$" }
+          default: []
+  steps:
+    - id: fetch
+      name: Create files from the golden path skeleton
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          name: ${{ parameters.name }}
+          team: ${{ parameters.team }}
+          description: ${{ parameters.description }}
+          database: ${{ parameters.database }}
+          public: ${{ parameters.public }}
+          path: ${{ parameters.path }}
+          secrets: ${{ parameters.secrets }}
+
+    - id: pr
+      name: Open a pull request
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=your-github-user&repo=vetcare
+        branchName: new-service-${{ parameters.name }}
+        title: "New service: ${{ parameters.name }} (team ${{ parameters.team }})"
+        description: |
+          Created from the Backstage golden path template.
+          Merge this PR and the service is built, signed and deployed to dev automatically.
+
+  output:
+    links:
+      - title: Pull request
+        url: ${{ steps.pr.output.remoteUrl }}

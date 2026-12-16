@@ -1,0 +1,5 @@
+apiVersion: v2
+name: service
+description: Golden path chart. A team gives an image and a few settings, the platform adds the rest.
+type: application
+version: 1.0.0

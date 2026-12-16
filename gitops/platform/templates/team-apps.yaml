@@ -1,0 +1,47 @@
+# Golden path: every folder gitops/apps/<name>/ with an app.yaml becomes a running service.
+# No ticket, no platform change. Backstage templates create these folders.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: team-apps
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: {{ .Values.repoURL }}
+        revision: {{ .Values.targetRevision }}
+        files:
+          - path: gitops/apps/*/app.yaml
+  template:
+    metadata:
+      name: '{{`{{.name}}`}}'
+      finalizers: [resources-finalizer.argocd.argoproj.io]
+    spec:
+      project: '{{`{{.team}}`}}'
+      source:
+        repoURL: {{ .Values.repoURL }}
+        targetRevision: {{ .Values.targetRevision }}
+        path: gitops/charts/service
+        helm:
+          releaseName: '{{`{{.name}}`}}'
+          ignoreMissingValueFiles: true
+          valueFiles:
+            - '../../apps/{{`{{.name}}`}}/values.yaml'
+            - '../../apps/{{`{{.name}}`}}/values-{{ .Values.env }}.yaml'
+          valuesObject:
+            global:
+              env: {{ .Values.env }}
+              rdsHost: {{ .Values.rds.host }}
+              rdsSecretArn: {{ .Values.rds.secretArn }}
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{`{{.team}}`}}'
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        retry:
+          limit: 5
+          backoff: { duration: 30s, factor: 2, maxDuration: 5m }

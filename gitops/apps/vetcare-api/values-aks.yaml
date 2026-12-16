@@ -1,0 +1,13 @@
+# AKS (Azure) demo cluster. A light copy of VetCare: in-memory storage, no AWS services.
+# CI writes the image block (GHCR copy of the same signed image).
+image:
+  repository: ""
+  digest: ""
+database: { enabled: false }
+ingress: { enabled: false }
+metrics: { enabled: false }
+tracing: { enabled: false }
+vpa: { enabled: false }
+graviton: false
+spot: false
+autoscaling: { minReplicas: 2, maxReplicas: 5 }

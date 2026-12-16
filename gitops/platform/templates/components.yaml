@@ -1,0 +1,37 @@
+{{- range $name, $c := .Values.components }}
+{{- if or (not $c.feature) (index $.Values.features $c.feature) }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $c.wave | quote }}
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    {{- if $c.path }}
+    repoURL: {{ $.Values.repoURL }}
+    targetRevision: {{ $.Values.targetRevision }}
+    path: {{ $c.path }}
+    {{- else }}
+    repoURL: {{ $c.repoURL }}
+    chart: {{ $c.chart }}
+    targetRevision: {{ $c.version }}
+    {{- end }}
+    helm:
+      releaseName: {{ $name }}
+      valuesObject: {{- tpl ($c.values | default "") $ | fromYaml | toYaml | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $c.namespace }}
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }   # selfHeal = drift is put back to what Git says
+    retry:
+      limit: 10
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+{{- end }}
+{{- end }}

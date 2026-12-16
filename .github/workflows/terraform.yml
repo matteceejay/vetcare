@@ -1,0 +1,91 @@
+# Infrastructure pipeline.
+# PR:     fmt + validate + plan for dev, then an AI review of the plan is posted on the PR.
+# main:   apply to dev.
+# Manual: plan / apply / destroy any environment (add reviewers to the GitHub environment for approval).
+name: terraform
+
+on:
+  pull_request:
+    paths: ["infra/terraform/**", "gitops/tenants/teams/**"]
+  push:
+    branches: [main]
+    paths: ["infra/terraform/**", "gitops/tenants/teams/**"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, staging, prod]
+      action:
+        type: choice
+        options: [plan, apply, destroy]
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: terraform-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  GITHUB_REPO: ${{ github.repository }}
+  ADMIN_ROLE_ARN: ${{ vars.ADMIN_ROLE_ARN }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform fmt -check -recursive infra/terraform
+      - run: |
+          for d in infra/terraform/global infra/terraform/live; do
+            (cd "$d" && terraform init -backend=false -input=false >/dev/null && terraform validate)
+          done
+
+  plan-pr:
+    if: github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: hashicorp/setup-terraform@v4
+        with: { terraform_wrapper: false }
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Plan dev
+        run: |
+          scripts/tf.sh dev plan | tee plan.txt
+      - name: AI review of the Terraform plan
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install -q anthropic==2.21.0
+          git diff "origin/${{ github.base_ref }}...HEAD" -- infra gitops/tenants > diff.txt
+          python .github/scripts/ai_review.py --kind terraform --diff diff.txt --plan plan.txt --pr ${{ github.event.number }}
+
+  apply:
+    if: github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with: { terraform_wrapper: false }
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: ${{ inputs.action || 'apply' }} ${{ inputs.environment || 'dev' }}
+        run: |
+          start=$(date +%s)
+          scripts/tf.sh "${{ inputs.environment || 'dev' }}" "${{ inputs.action || 'apply' }}"
+          echo "### Took $(( ($(date +%s) - start) / 60 )) minutes" >> "$GITHUB_STEP_SUMMARY"

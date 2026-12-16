@@ -1,0 +1,13 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+plan.txt
+diff.txt
+review.md
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+demo/evidence/
+scripts/timings.log

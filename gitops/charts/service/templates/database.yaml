@@ -1,0 +1,86 @@
+{{- if and .Values.database.enabled (include "svc.ready" .) }}
+{{- $name := include "svc.name" . }}
+{{- $db := include "svc.dbName" . }}
+# 1. Admin login for the shared RDS instance (only the setup Job below uses it)
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $name }}-db-admin
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { kind: ClusterSecretStore, name: aws-secrets-manager }
+  target: { name: {{ $name }}-db-admin }
+  data:
+    - { secretKey: username, remoteRef: { key: {{ .Values.global.rdsSecretArn | quote }}, property: username } }
+    - { secretKey: password, remoteRef: { key: {{ .Values.global.rdsSecretArn | quote }}, property: password } }
+---
+# 2. A random password for this service's own database user, created once
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: {{ $name }}-db
+spec:
+  length: 32
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $name }}-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target: { name: {{ $name }}-db }
+  dataFrom:
+    - sourceRef:
+        generatorRef: { apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: {{ $name }}-db }
+---
+# 3. Job that creates (or updates) the user and database. Safe to run again on every sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-db-setup
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: psql
+          image: postgres:17-alpine
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          env:
+            - { name: PGHOST, value: {{ .Values.global.rdsHost | quote }} }
+            - { name: PGDATABASE, value: platform }
+            - { name: PGSSLMODE, value: require }
+            - { name: PGUSER, valueFrom: { secretKeyRef: { name: {{ $name }}-db-admin, key: username } } }
+            - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: {{ $name }}-db-admin, key: password } } }
+            - { name: APP_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $name }}-db, key: password } } }
+          command: ["sh", "-c"]
+          args:
+            - |
+              psql -v ON_ERROR_STOP=1 -v pw="$APP_PASSWORD" <<'SQL'
+              SELECT 'CREATE ROLE {{ $db }} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ $db }}')\gexec
+              ALTER ROLE {{ $db }} WITH LOGIN PASSWORD :'pw';
+              GRANT {{ $db }} TO CURRENT_USER;
+              SELECT 'CREATE DATABASE {{ $db }} OWNER {{ $db }}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ $db }}')\gexec
+              SQL
+{{- end }}
