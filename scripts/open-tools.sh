@@ -19,7 +19,9 @@ K="kubectl --context vetcare-$ENV"
 LOGS="${TMPDIR:-/tmp}/vetcare-port-forward"
 mkdir -p "$LOGS"
 
-aws eks describe-cluster --name "$CLUSTER" >/dev/null 2>&1 || die "Cluster $CLUSTER does not exist. Build it with: scripts/up.sh $ENV"
+STATUS=$(aws eks describe-cluster --name "$CLUSTER" --query cluster.status --output text 2>/dev/null)
+[[ -n "$STATUS" ]] || die "Cluster $CLUSTER does not exist. Build it with: scripts/up.sh $ENV"
+[[ "$STATUS" == "ACTIVE" ]] || die "Cluster $CLUSTER is $STATUS, not ACTIVE yet. Wait for scripts/up.sh to finish, then run this again."
 say "Refreshing kubectl address and certificate for $CLUSTER"
 kubeconfig "$ENV"
 $K get --raw /readyz >/dev/null 2>&1 || die "kubectl cannot reach $CLUSTER. Check: aws sts get-caller-identity"

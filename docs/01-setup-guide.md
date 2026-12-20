@@ -111,7 +111,8 @@ scripts/status.sh dev
 ```
 
 It checks, in order: the cluster exists, kubectl can reach it, every Argo CD app is Synced + Healthy,
-no pod is stuck. Expected end state: `none, every app is Synced + Healthy` and `none` for stuck pods.
+no pod is stuck. While `up.sh` is still running it says `status: CREATING`: that is normal, kubectl
+only works once the cluster is `ACTIVE` (10 to 15 minutes after the start). Expected end state: `none, every app is Synced + Healthy` and `none` for stuck pods.
 
 ---
 

@@ -24,6 +24,16 @@ if [[ -z "$STATUS" ]]; then
   exit 1
 fi
 echo "   status: $STATUS"
+if [[ "$STATUS" != "ACTIVE" ]]; then
+  case "$STATUS" in
+    CREATING) echo "   The cluster is still being built (about 10 to 15 minutes). kubectl works once it is ACTIVE." ;;
+    DELETING) echo "   The cluster is being deleted (scripts/down.sh). Build it again with: scripts/up.sh $ENV" ;;
+    UPDATING) echo "   The cluster is being upgraded. kubectl works once it is ACTIVE again." ;;
+    *)        echo "   Something is wrong with the cluster. Look at: AWS console > EKS > $CLUSTER" ;;
+  esac
+  echo "   Run this script again in a few minutes."
+  exit 1
+fi
 
 say "2. kubectl connection"
 kubeconfig "$ENV"
