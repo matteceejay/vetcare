@@ -2,7 +2,7 @@ environment               = "dev"
 vpc_cidr                  = "10.10.0.0/16"
 single_nat_gateway        = true
 system_node_instance_type = "t3.large"
-system_node_count         = 2
+system_node_count         = 3
 capacity_types            = ["spot", "on-demand"]
 
 rds_instance_class       = "db.t4g.micro"
