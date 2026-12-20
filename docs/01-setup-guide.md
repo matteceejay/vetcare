@@ -377,6 +377,7 @@ python -m pytest -q tests        # expected: 5 passed
 | No load balancer address | `kubectl -n kube-system logs deploy/aws-load-balancer-controller` |
 | `ExternalSecret` shows **SecretSyncedError** | the secret in step 6 is missing or has a different name or field |
 | Kyverno blocks a signed image in staging/prod | `cosign verify <image> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp 'github.com/<you>/vetcare'` should pass. Then `kubectl -n kyverno logs deploy/kyverno-admission-controller`. While debugging, set `kyverno_mode = "Audit"` in the tfvars and run `scripts/tf.sh <env> apply`. |
+| A workflow fails at *configure-aws-credentials* with `Not authorized to perform sts:AssumeRoleWithWebIdentity` | The IAM role does not trust the name GitHub puts in its token. Newer repos use GitHub's immutable format (`repo:owner@<id>/name@<id>`). See it with `gh api repos/<you>/vetcare/actions/oidc/customization/sub`. Fix: `scripts/tf.sh global apply` (with `gh` logged in) adds that name to the roles' trust. Also check the GitHub variables `AWS_ECR_ROLE_ARN` / `AWS_TERRAFORM_ROLE_ARN`. |
 | AI review step fails | `ANTHROPIC_API_KEY` secret missing |
 | `up.sh` says the OIDC provider already exists | set `CREATE_GITHUB_OIDC_PROVIDER=false` in config.env |
 | `down.sh` fails on VPC delete | rerun `scripts/down.sh dev`; it sweeps leftover load balancers, security groups and disks |

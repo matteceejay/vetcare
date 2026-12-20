@@ -22,6 +22,16 @@ provider "aws" {
 
 variable "region" { type = string }
 variable "github_repo" { type = string }
+
+variable "github_sub_prefixes" {
+  description = <<-EOT
+    How GitHub names this repo inside its OIDC tokens. Classic: repo:owner/name. Repos with GitHub's
+    immutable subject format use repo:owner@<owner-id>/name@<repo-id>. scripts/tf.sh reads the right
+    value from the GitHub API; both are trusted so either format works.
+  EOT
+  type        = list(string)
+  default     = []
+}
 variable "create_github_oidc_provider" { type = bool }
 variable "alert_email" { type = string }
 variable "monthly_budget_usd" { type = number }
@@ -35,14 +45,15 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
+  sub_prefixes      = distinct(concat(["repo:${var.github_repo}"], var.github_sub_prefixes))
   oidc_provider_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/token.actions.githubusercontent.com"
 }
 
 # GitHub Actions gets short-lived AWS credentials through OIDC. No access keys are stored in GitHub.
 data "aws_iam_policy_document" "github_trust" {
   for_each = {
-    terraform = "repo:${var.github_repo}:*"                   # PR plans and applies
-    ecr       = "repo:${var.github_repo}:ref:refs/heads/main" # image pushes only from main
+    terraform = [for p in local.sub_prefixes : "${p}:*"]                   # PR plans and applies
+    ecr       = [for p in local.sub_prefixes : "${p}:ref:refs/heads/main"] # image pushes only from main
   }
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
@@ -58,7 +69,7 @@ data "aws_iam_policy_document" "github_trust" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = [each.value]
+      values   = each.value
     }
   }
 }

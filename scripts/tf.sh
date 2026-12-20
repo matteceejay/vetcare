@@ -26,6 +26,12 @@ if [[ "$STACK" == "global" ]]; then
   export TF_VAR_create_github_oidc_provider="$CREATE_GITHUB_OIDC_PROVIDER"
   export TF_VAR_alert_email="$ALERT_EMAIL"
   export TF_VAR_monthly_budget_usd="$MONTHLY_BUDGET_USD"
+  # The repo name GitHub puts in OIDC tokens (immutable format, e.g. repo:owner@123/name@456), if the gh CLI can read it
+  SUB_PREFIX="$(gh api "repos/$GITHUB_REPO/actions/oidc/customization/sub" --jq '.sub_claim_prefix // empty' 2>/dev/null || true)"
+  if [[ -n "$SUB_PREFIX" ]]; then
+    export TF_VAR_github_sub_prefixes="[\"$SUB_PREFIX\"]"
+    echo "GitHub OIDC subject prefix: $SUB_PREFIX"
+  fi
   VAR_FILE=()
 else
   [[ "$STACK" =~ ^(dev|staging|prod)$ ]] || die "unknown stack $STACK"
