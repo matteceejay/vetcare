@@ -23,16 +23,23 @@ jobs:
       apps: ${{ steps.list.outputs.apps }}
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 2 }
+        with: { fetch-depth: 0 }   # full history, so we can compare every commit in the push
       - id: list
         name: Apps changed in this push (all apps on manual runs)
         run: |
           all=$(ls -d app/*/ | xargs -n1 basename)
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then apps="$all"
           elif [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --depth=1 origin "${{ github.base_ref }}"
             apps=$(git diff --name-only "origin/${{ github.base_ref }}" HEAD -- app | cut -d/ -f2 | sort -u)
-          else apps=$(git diff --name-only HEAD~1 HEAD -- app | cut -d/ -f2 | sort -u); fi
+          else
+            # github.event.before = last commit before this push, so a push of several commits is fully checked
+            before="${{ github.event.before }}"
+            if git cat-file -e "$before" 2>/dev/null; then
+              apps=$(git diff --name-only "$before" "${{ github.sha }}" -- app | cut -d/ -f2 | sort -u)
+            else
+              apps="$all"   # first push of a new branch: build everything
+            fi
+          fi
           json=$(for a in $apps; do [ -f "app/$a/Dockerfile" ] && echo "$a"; done | jq -R . | jq -sc .)
           echo "apps=$json" >> "$GITHUB_OUTPUT"; echo "apps: $json"
 

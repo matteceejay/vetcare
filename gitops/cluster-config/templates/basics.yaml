@@ -1,17 +1,3 @@
-apiVersion: storage.k8s.io/v1
-kind: StorageClass
-metadata:
-  name: gp3
-  annotations:
-    storageclass.kubernetes.io/is-default-class: "true"
-provisioner: ebs.csi.aws.com
-volumeBindingMode: WaitForFirstConsumer
-allowVolumeExpansion: true
-reclaimPolicy: Delete
-parameters:
-  type: gp3
-  encrypted: "true"
----
 # Lets any namespace pull secrets from AWS Secrets Manager. The IAM role only allows
 # teams/*, platform/* and RDS-managed secrets, and the golden-path chart only lets a team
 # read teams/<its-namespace>/*.

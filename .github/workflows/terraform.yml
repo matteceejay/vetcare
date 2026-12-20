@@ -67,7 +67,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          pip install -q anthropic==2.21.0
+          pip install -q anthropic==2.23.0
           git diff "origin/${{ github.base_ref }}...HEAD" -- infra gitops/tenants > diff.txt
           python .github/scripts/ai_review.py --kind terraform --diff diff.txt --plan plan.txt --pr ${{ github.event.number }}
 

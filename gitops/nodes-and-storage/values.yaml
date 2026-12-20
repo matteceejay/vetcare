@@ -1,0 +1,5 @@
+# Filled in by gitops/platform
+clusterName: ""
+karpenter:
+  nodeRole: ""
+  capacityTypes: [spot, on-demand]

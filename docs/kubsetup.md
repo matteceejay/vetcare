@@ -35,21 +35,27 @@ When you deploy with the golden path you get all of this without writing it your
 ```
                        GitHub repo (single source of truth)
                                     |
-                   Argo CD (installed by Terraform, then manages itself and everything else)
+                   Argo CD (installed by Terraform, then installs everything else)
                                     |
-   +-------------------+-------------------+--------------------+--------------------+
-   | platform add-ons  | cluster-config    | tenants            | team-apps          |
-   | (charts)          | node pools,       | one namespace per  | ApplicationSet:    |
-   |                   | alerts, storage   | team + guardrails  | gitops/apps/*      |
-   +-------------------+-------------------+--------------------+--------------------+
+   wave -1   nodes-and-storage   gp3 disk type, Karpenter node pools
+   wave  0   controllers         load balancer, External Secrets, Kyverno, Argo Rollouts, VPA, Prometheus + Grafana
+   wave  1   add-ons             Loki, Tempo, OpenTelemetry, OpenCost, Velero, Chaos Mesh, Kyverno policies
+   wave  2   cluster-config      secret store, alerts, dashboards, chaos schedule
+   wave  3   tenants, backstage  one namespace per team + guardrails, developer portal
+   wave  4   team-apps           ApplicationSet: one app per gitops/apps/<name>/ folder
 ```
+
+A wave starts only when every app in the wave before it is Healthy. So an app may only depend on
+apps in an earlier wave. Example: Prometheus (wave 0) needs a gp3 disk, so the gp3 StorageClass lives
+in wave -1. If you add a component, put it in the first wave where everything it needs already exists.
+`scripts/status.sh dev` shows each app's wave and health.
 
 ### Nodes
 
 | Pool | Created by | Used for |
 |------|-----------|----------|
 | `system` (2 to 3 x t3.large, on-demand) | Terraform (EKS managed node group) | Karpenter, Argo CD, CoreDNS |
-| `general` (x86, Spot + on-demand) | Karpenter | platform tools, images that are not multi-arch |
+| `general` (x86, Spot + on-demand) | Karpenter (`gitops/nodes-and-storage`) | platform tools, images that are not multi-arch |
 | `graviton` (ARM, Spot + on-demand) | Karpenter | **team apps by default** (cheaper) |
 
 ### Namespaces

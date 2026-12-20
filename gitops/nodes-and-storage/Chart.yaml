@@ -1,0 +1,4 @@
+apiVersion: v2
+name: nodes-and-storage
+description: Installed first (wave -1) - the gp3 disk type and the Karpenter node pools every other app needs
+version: 1.0.0

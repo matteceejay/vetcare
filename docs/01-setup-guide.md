@@ -87,10 +87,31 @@ What happens (about 30 to 45 minutes the first time):
    `vetcare-github-ecr`) and a monthly budget alert.
 3. **Dev stack:** VPC (3 zones), EKS 1.36, RDS Postgres, IAM roles for add-ons and teams, the Velero
    backup bucket, Karpenter and Argo CD.
-4. Argo CD installs everything else from `gitops/platform`. The script waits until all apps are green.
-5. The time it took is saved to `scripts/timings.log`. Keep this, it is evidence for the demo.
+4. Argo CD installs everything else from `gitops/platform`, in this order (a "wave" starts only when
+   the wave before it is healthy):
 
-At the end the script prints how to open each tool.
+   | Wave | Apps | Why this order |
+   |------|------|----------------|
+   | -1 | `nodes-and-storage` | the gp3 disk type and Karpenter node pools. Everything after needs nodes and disks |
+   | 0 | load balancer controller, External Secrets, Kyverno, Argo Rollouts, VPA, Prometheus + Grafana | controllers and their CRDs |
+   | 1 | Loki, Tempo, OpenTelemetry, OpenCost, Velero, Chaos Mesh, Kyverno policies | need the controllers |
+   | 2 | `cluster-config` | secret store, alerts, dashboards, chaos schedule (uses CRDs from waves 0 and 1) |
+   | 3 | `tenants`, `backstage` | team namespaces and the developer portal |
+   | 4 | `team-apps` | every folder in `gitops/apps/` |
+
+5. The script waits up to 40 minutes until every app is **Synced + Healthy**.
+   - Success: the time it took is saved to `scripts/timings.log`. Keep this, it is evidence for the demo.
+   - Not ready in time: the script stops with an error and shows which apps are stuck (fix the one with
+     the lowest wave first, see section 14). Running `scripts/up.sh dev` again is safe.
+
+Check the result at any time:
+
+```bash
+scripts/status.sh dev
+```
+
+It checks, in order: the cluster exists, kubectl can reach it, every Argo CD app is Synced + Healthy,
+no pod is stuck. Expected end state: `none, every app is Synced + Healthy` and `none` for stuck pods.
 
 ---
 
@@ -150,7 +171,9 @@ refuses anything else.
 
 ## 7. First pipeline run: build and deploy VetCare
 
-1. GitHub > **Actions > app-ci > Run workflow** (branch `main`).
+1. GitHub > **Actions > app-ci > Run workflow** (branch `main`). A manual run always builds every app.
+   Open the run and check that the jobs **test** and **build** ran (green). If they show as skipped
+   (grey), no image was built and nothing will deploy.
 2. The workflow runs tests, builds an amd64 + arm64 image, creates a CycloneDX SBOM, scans with Trivy,
    signs with Cosign (keyless), adds SLSA provenance, and commits the image digest to
    `gitops/apps/<app>/values-dev.yaml`.
@@ -163,23 +186,61 @@ kubectl -n vetcare get ingress vetcare-api -o jsonpath='{.status.loadBalancer.in
 
 Open `http://<that-hostname>` (it can take 2 to 3 minutes before the load balancer answers).
 
-From now on every push to `app/**` on `main` does this automatically.
+From now on every push that changes `app/**` on `main` does this automatically. A push that only changes
+docs or `gitops/` does not build an image; use **Run workflow** when you need a fresh build.
+
+Check that VetCare is running:
+
+```bash
+kubectl -n vetcare get rollout,pods,ingress
+```
+
+Expected: rollout `vetcare-api` is `Healthy`, at least 2 pods are `1/1 Running`, and the ingress has an address.
 
 ---
 
 ## 8. Open the tools
 
-Run each command in its own terminal and keep it open.
+One command opens every tool on your laptop. Keep its terminal open; **Ctrl-C** closes them all.
 
-| Tool | Command | URL | Login |
-|------|---------|-----|-------|
-| Argo CD | `kubectl -n argocd port-forward svc/argocd-server 8080:80` | http://localhost:8080 | user `admin`, password below |
-| Grafana | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80` | http://localhost:3000 | user `admin`, password below |
-| Prometheus | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9091:9090` | http://localhost:9091 | none |
-| Alertmanager | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9093` | http://localhost:9093 | none |
-| OpenCost | `kubectl -n opencost port-forward svc/opencost 9090:9090` | http://localhost:9090 | none |
-| Argo Rollouts | `kubectl -n argo-rollouts port-forward svc/argo-rollouts-dashboard 3100:3100` | http://localhost:3100 | none |
-| Backstage (dev only) | `kubectl -n backstage port-forward svc/backstage 7007:7007` | http://localhost:7007 | Enter as guest |
+```bash
+scripts/open-tools.sh dev
+```
+
+It first refreshes kubectl's address and certificate for the cluster (every rebuild creates a new
+cluster with a new address and a new certificate), then checks each service exists, starts the
+port-forwards, reconnects any that drop, and prints the passwords.
+
+| Tool | URL | Login |
+|------|-----|-------|
+| Argo CD | http://localhost:8080 | user `admin`, password printed by the script |
+| Grafana | http://localhost:3000 | user `admin`, password printed by the script |
+| Prometheus | http://localhost:9091 | none |
+| Alertmanager | http://localhost:9093 | none |
+| OpenCost | http://localhost:9090 | none |
+| Argo Rollouts | http://localhost:3100 | none |
+| Backstage (dev only) | http://localhost:7007 | click **Enter** as guest |
+
+If the script says a tool is **NOT READY**, that app is not installed yet: run `scripts/status.sh dev`.
+
+### The same thing by hand
+
+If you prefer one terminal per tool, first refresh kubectl, then run each command in its own terminal:
+
+```bash
+aws eks update-kubeconfig --name vetcare-dev --region us-east-1 --alias vetcare-dev
+kubectl config use-context vetcare-dev
+```
+
+| Tool | Command |
+|------|---------|
+| Argo CD | `kubectl -n argocd port-forward svc/argocd-server 8080:80` |
+| Grafana | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80` |
+| Prometheus | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9091:9090` |
+| Alertmanager | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9093` |
+| OpenCost | `kubectl -n opencost port-forward svc/opencost 9090:9090` |
+| Argo Rollouts | `kubectl -n argo-rollouts port-forward svc/argo-rollouts-dashboard 3100:3100` |
+| Backstage (dev only) | `kubectl -n backstage port-forward svc/backstage 7007:7007` |
 
 Passwords:
 
@@ -189,6 +250,16 @@ kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.pas
 # Grafana
 kubectl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
 ```
+
+### When a port-forward fails
+
+| Error | Meaning | Fix |
+|-------|---------|-----|
+| `no such host` or `Unable to connect to the server` | the cluster does not exist (deleted by `down.sh`) or kubectl has an old address | `scripts/status.sh dev`; build with `scripts/up.sh dev` if it is gone |
+| `x509: certificate signed by unknown authority` | kubectl has the certificate of an older cluster with the same name | `aws eks update-kubeconfig --name vetcare-dev --region us-east-1 --alias vetcare-dev` |
+| `Error from server (NotFound): services "..." not found` or `namespaces "..." not found` | Argo CD has not installed that app (yet) | `scripts/status.sh dev` and fix the stuck app with the lowest wave |
+| `error: lost connection to pod` | the pod restarted, or the cluster is being deleted | run the command again (`open-tools.sh` reconnects by itself) |
+| `address already in use` | another port-forward already uses that port | close the old terminal, or `lsof -i :<port>` to find it |
 
 In Grafana look in **Dashboards** for: *VetCare - Vaccination spike*, *SLOs and error budget*, *DORA and FinOps*.
 Traces are under **Explore > Tempo**, logs under **Explore > Loki**.
@@ -264,7 +335,10 @@ scripts/down.sh dev --all        # also the global stack (GitHub roles, budget)
 ```
 
 The script first removes what Kubernetes created in AWS (load balancers, Karpenter nodes, disks),
-then runs `terraform destroy`. The small state bucket is kept.
+then runs `terraform destroy`, and finally removes the `vetcare-dev` entry from `~/.kube/config`
+(the cluster and its certificate no longer exist). The small state bucket is kept.
+
+After `down.sh`, port-forwards fail with `no such host`. That is expected: build again with `scripts/up.sh dev`.
 
 Check that nothing is left: AWS console > **EC2** (instances, load balancers, volumes), **RDS**, **VPC**, **NAT gateways**.
 
@@ -277,7 +351,16 @@ docker compose up --build                       # http://localhost:8080
 VETCARE_PORT=18080 docker compose up --build    # if port 8080 is busy
 ```
 
-Tests: `cd app/vetcare-api && pip install -r requirements.txt pytest httpx && pytest`
+Tests (the same command CI runs):
+
+```bash
+cd app/vetcare-api
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt pytest httpx
+python -m pytest -q tests        # expected: 5 passed
+```
+
+`python -m pytest` (not plain `pytest`) adds the app folder to Python's path so the tests can `import main`.
 
 ---
 
@@ -285,8 +368,11 @@ Tests: `cd app/vetcare-api && pip install -r requirements.txt pytest httpx && py
 
 | Problem | What to check |
 |---------|---------------|
-| An Argo CD app stays **OutOfSync** or **Degraded** | Open it in the Argo CD UI and read the error. Many apps wait for another app's CRDs; they retry by themselves for about 10 minutes. Click **Sync** to retry now. |
-| `vetcare-api` app shows nothing | CI has not written an image yet. Run step 7. |
+| First step for any problem | `scripts/status.sh dev`. It tells you whether the cluster exists, whether kubectl can reach it, which apps are stuck and which pods are stuck. |
+| An Argo CD app stays **OutOfSync**, **Progressing** or **Degraded** | Fix the stuck app with the **lowest wave** first; later waves wait for it. Read its error: `kubectl -n argocd get application <app> -o jsonpath='{.status.operationState.message}'; echo`. Apps retry by themselves; in the Argo CD UI click **Sync** to retry now. |
+| Prometheus, Loki or Tempo pod **Pending** with an unbound PVC | the gp3 StorageClass is missing: `kubectl get storageclass` must show `gp3 (default)`. It comes from the `nodes-and-storage` app (wave -1). |
+| Port-forward errors | see the table at the end of section 8 |
+| `vetcare-api` app shows nothing | CI has not written an image yet: `gitops/apps/vetcare-api/values-dev.yaml` still has `digest: ""`. Run step 7 and check the **build** job ran. |
 | Pods **Pending** for a long time | `kubectl -n kube-system logs deploy/karpenter`. Usually a Spot capacity or service-quota limit. Ask AWS for a higher "Running On-Demand/Spot" vCPU limit. |
 | No load balancer address | `kubectl -n kube-system logs deploy/aws-load-balancer-controller` |
 | `ExternalSecret` shows **SecretSyncedError** | the secret in step 6 is missing or has a different name or field |
@@ -299,13 +385,31 @@ Tests: `cd app/vetcare-api && pip install -r requirements.txt pytest httpx && py
 
 ## 15. Versions used
 
-Checked in December 2026. Update them in one place when you rebuild later.
+Checked on 20 December 2026. Every version lives in one file, shown in the last column.
 
 | Component | Version | Set in |
 |-----------|---------|--------|
 | Kubernetes (EKS) | 1.36 | `infra/terraform/live/variables.tf` |
-| Karpenter | 1.15.4 | same file |
-| Argo CD chart | 10.20.12 (Argo CD 3.6) | same file |
-| Platform charts (Kyverno 1.20, kube-prometheus-stack, Loki, Tempo, OTel, OpenCost, Velero, ...) | see file | `gitops/platform/values.yaml` |
-| Terraform AWS modules | eks 21.x, vpc 6.x, eks-pod-identity 2.x | `infra/terraform/modules/*` |
-| Python app | Python 3.14, FastAPI | `app/*/requirements.txt` |
+| Karpenter | 1.15.4 | `infra/terraform/live/variables.tf` |
+| Argo CD chart | 10.20.12 (Argo CD 3.6) | `infra/terraform/live/variables.tf` |
+| argocd-apps chart | 2.0.10 | `infra/terraform/live/variables.tf` |
+| AWS Load Balancer Controller chart | 3.8.0 | `gitops/platform/values.yaml` |
+| External Secrets chart | 2.15.0 | `gitops/platform/values.yaml` (3.0 exists; it is a major upgrade, test it before you move) |
+| Kyverno chart | 3.10.0 (Kyverno 1.20) | `gitops/platform/values.yaml` |
+| Argo Rollouts chart | 2.44.1 (Rollouts 1.11) | `gitops/platform/values.yaml` and `gitops/multicluster/aks.yaml` |
+| VPA chart (Fairwinds) | 5.2.2 | `gitops/platform/values.yaml` |
+| kube-prometheus-stack chart | 96.9.1 | `gitops/platform/values.yaml` |
+| Loki chart | 7.7.0 | `gitops/platform/values.yaml` |
+| Tempo chart (grafana-community) | 3.2.2 | `gitops/platform/values.yaml` |
+| OpenTelemetry Collector chart | 0.185.0 | `gitops/platform/values.yaml` |
+| OpenCost chart | 2.5.37 | `gitops/platform/values.yaml` |
+| Velero chart | 12.2.6 (Velero 1.18) | `gitops/platform/values.yaml` |
+| Chaos Mesh chart | 2.8.10 | `gitops/platform/values.yaml` |
+| Backstage chart | 2.13.0 | `gitops/platform/values.yaml` |
+| Terraform AWS provider | ~> 6.59 | `infra/terraform/*/main.tf` |
+| Terraform AWS modules | eks ~> 21.30, vpc ~> 6.9, eks-pod-identity ~> 2.12 | `infra/terraform/modules/*` |
+| Python app | Python 3.14, FastAPI 0.168.3 | `app/*/requirements.txt`, `app/*/Dockerfile` |
+| Claude model / SDK | `claude-opus-5-5`, anthropic 2.23.0 | `.github/scripts/ai_review.py`, `app/incident-summarizer/` |
+
+To check for newer chart versions later: `helm search repo <chart> --versions | head` after
+`helm repo add <name> <repoURL>` (the repo URL is next to each chart in `gitops/platform/values.yaml`).

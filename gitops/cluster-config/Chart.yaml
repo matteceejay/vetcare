@@ -1,4 +1,4 @@
 apiVersion: v2
 name: cluster-config
-description: Cluster-wide settings - Karpenter node pools, storage, secret store, alerts, dashboards, chaos schedule
+description: Cluster-wide settings that need the platform tools first - secret store, alerts, dashboards, chaos schedule
 version: 1.0.0

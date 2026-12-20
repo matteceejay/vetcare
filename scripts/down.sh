@@ -78,4 +78,9 @@ if [[ "$ALL" == "--all" ]]; then
   "$ROOT/scripts/tf.sh" global destroy
 fi
 
+say "Removing the old vetcare-$ENV entry from ~/.kube/config (the cluster and its certificate no longer exist)"
+kubectl config delete-context "vetcare-$ENV" >/dev/null 2>&1 || true
+kubectl config delete-cluster "arn:aws:eks:$AWS_REGION:$ACCOUNT_ID:cluster/$CLUSTER" >/dev/null 2>&1 || true
+kubectl config delete-user "arn:aws:eks:$AWS_REGION:$ACCOUNT_ID:cluster/$CLUSTER" >/dev/null 2>&1 || true
+
 say "Done. $ENV is gone. The Terraform state bucket $STATE_BUCKET is kept (it costs cents)."

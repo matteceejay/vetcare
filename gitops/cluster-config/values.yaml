@@ -2,8 +2,7 @@
 env: dev
 clusterName: ""
 region: us-east-1
-karpenter:
-  nodeRole: ""
-  capacityTypes: [spot, on-demand]
 features:
+  backstage: false
   chaos: false
+  datadog: false

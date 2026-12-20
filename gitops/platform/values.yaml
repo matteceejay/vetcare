@@ -15,8 +15,26 @@ kyvernoMode: Audit
 features: { backstage: false, chaos: false, datadog: false }
 
 # Every platform component. "values" is a template: {{ .Values.x }} is filled from the facts above.
-# wave = install order (CRDs and controllers first). feature = only install when that feature is on.
+# feature = only install when that feature is on.
+#
+# wave = install order. Argo CD starts a wave only when every app in the wave before it is Healthy,
+# so an app must never depend on something from a LATER wave (that would wait forever).
+#   wave -1  nodes-and-storage   disk type (gp3) + Karpenter node pools. Everything below needs them.
+#   wave  0  controllers         load balancer, secrets, policies, rollouts, VPA, Prometheus + Grafana
+#   wave  1  add-ons             Loki, Tempo, OpenTelemetry, OpenCost, Velero, Chaos Mesh, Kyverno policies
+#   wave  2  cluster-config      uses the CRDs from waves 0 and 1 (secret store, alerts, dashboards, chaos)
+#   wave  3  teams + portal      team namespaces (tenants) and Backstage
+#   wave  4  team apps           every gitops/apps/<name>/ folder (templates/team-apps.yaml)
 components:
+
+  # ---------- wave -1: nodes and disks ----------
+  nodes-and-storage:
+    wave: -1
+    namespace: kube-system
+    path: gitops/nodes-and-storage
+    values: |
+      clusterName: {{ .Values.clusterName }}
+      karpenter: {{ toJson .Values.karpenter }}
 
   # ---------- wave 0: controllers ----------
   aws-load-balancer-controller:
@@ -71,7 +89,7 @@ components:
     namespace: vpa
     repoURL: https://charts.fairwinds.com/stable
     chart: vpa
-    version: 5.2.1
+    version: 5.2.2
     values: |
       recommender: { enabled: true }
       updater: { enabled: false }            # recommend only, never restart pods
@@ -82,7 +100,7 @@ components:
     namespace: monitoring
     repoURL: https://prometheus-community.github.io/helm-charts
     chart: kube-prometheus-stack
-    version: 96.2.2
+    version: 96.9.1
     values: |
       prometheus:
         prometheusSpec:
@@ -139,18 +157,7 @@ components:
               tracesToLogsV2: { datasourceUid: loki, filterByTraceID: true }
               serviceMap: { datasourceUid: prometheus }
 
-  # ---------- wave 1: things that need the controllers above ----------
-  cluster-config:
-    wave: 1
-    namespace: kube-system
-    path: gitops/cluster-config
-    values: |
-      env: {{ .Values.env }}
-      clusterName: {{ .Values.clusterName }}
-      region: {{ .Values.region }}
-      karpenter: {{ toJson .Values.karpenter }}
-      features: {{ toJson .Values.features }}
-
+  # ---------- wave 1: add-ons that need the controllers above ----------
   policies:
     wave: 1
     namespace: kyverno
@@ -257,7 +264,7 @@ components:
     namespace: opencost
     repoURL: https://opencost.github.io/opencost-helm-chart
     chart: opencost
-    version: 2.5.36
+    version: 2.5.37
     values: |
       opencost:
         exporter:
@@ -315,9 +322,20 @@ components:
         runtime: containerd
         socketPath: /run/containerd/containerd.sock
 
-  # ---------- wave 2: teams and the developer portal ----------
-  tenants:
+  # ---------- wave 2: settings that use the CRDs from waves 0 and 1 ----------
+  cluster-config:
     wave: 2
+    namespace: kube-system
+    path: gitops/cluster-config
+    values: |
+      env: {{ .Values.env }}
+      clusterName: {{ .Values.clusterName }}
+      region: {{ .Values.region }}
+      features: {{ toJson .Values.features }}
+
+  # ---------- wave 3: teams and the developer portal ----------
+  tenants:
+    wave: 3
     namespace: argocd
     path: gitops/tenants
     values: |
@@ -325,7 +343,7 @@ components:
       lbSubnetCidrs: {{ toJson .Values.lbSubnetCidrs }}
 
   backstage:
-    wave: 2
+    wave: 3
     feature: backstage
     namespace: backstage
     repoURL: https://backstage.github.io/charts

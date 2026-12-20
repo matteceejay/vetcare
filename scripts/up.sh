@@ -18,36 +18,39 @@ say "1/4 Account-wide resources (GitHub OIDC roles, budget)"
 say "2/4 $ENV: VPC, EKS, RDS, IAM, Karpenter, Argo CD"
 "$ROOT/scripts/tf.sh" "$ENV" apply
 
-say "3/4 Connecting kubectl"
+say "3/4 Connecting kubectl (new cluster = new address and certificate, so this always refreshes them)"
 kubeconfig "$ENV"
 kubectl config use-context "vetcare-$ENV" >/dev/null
 
-say "4/4 Waiting for Argo CD to install the platform (up to 25 min)"
-for _ in $(seq 1 50); do
+say "4/4 Waiting for Argo CD to install the platform (up to 40 min)"
+READY=false
+for _ in $(seq 1 80); do
   total=$(kubectl -n argocd get applications --no-headers 2>/dev/null | wc -l | tr -d ' ')
   healthy=$(kubectl -n argocd get applications --no-headers 2>/dev/null | grep -c 'Synced *Healthy' || true)
   echo "   $healthy / $total apps synced and healthy"
-  [[ "$total" -gt 0 && "$healthy" -eq "$total" ]] && break
+  if [[ "$total" -gt 0 && "$healthy" -eq "$total" ]]; then
+    READY=true
+    break
+  fi
   sleep 30
 done
 
 MINUTES=$(( ($(date +%s) - START) / 60 ))
+
+if [[ "$READY" != true ]]; then
+  "$ROOT/scripts/status.sh" "$ENV" || true
+  die "$ENV is not ready after ${MINUTES} minutes, so the time was NOT written to scripts/timings.log. Fix the first app listed above and run scripts/up.sh $ENV again (it is safe to rerun)."
+fi
+
 echo "$(date -u +%FT%TZ) up $ENV took ${MINUTES} min" >> "$ROOT/scripts/timings.log"
 
 say "Done: $ENV is ready in ${MINUTES} minutes (saved to scripts/timings.log)"
 cat <<EOF
 
-Argo CD password:
-  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+Open every tool (Argo CD, Grafana, Prometheus, Alertmanager, OpenCost, Rollouts, Backstage) with one command:
+  scripts/open-tools.sh $ENV
 
-Open the tools (each in its own terminal), then browse to localhost:
-  kubectl -n argocd port-forward svc/argocd-server 8080:80                       # Argo CD   http://localhost:8080 (user admin)
-  kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80   # Grafana   http://localhost:3000
-  kubectl -n opencost port-forward svc/opencost 9090:9090                        # OpenCost  http://localhost:9090
-  kubectl -n argo-rollouts port-forward svc/argo-rollouts-dashboard 3100:3100    # Rollouts  http://localhost:3100
-  kubectl -n backstage port-forward svc/backstage 7007:7007                      # Backstage http://localhost:7007 (dev only)
-
-VetCare public URL (after the first image is built by CI):
+VetCare public URL (after CI has built the first image, see setup guide step 7):
   kubectl -n vetcare get ingress vetcare-api -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'; echo
 
 When you are done, save money with:  scripts/down.sh $ENV
