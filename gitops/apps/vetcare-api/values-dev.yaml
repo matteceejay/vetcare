@@ -1,7 +1,7 @@
 # dev only. CI writes the image block; do not edit it by hand.
 image:
   repository: "911167920081.dkr.ecr.us-east-1.amazonaws.com/vetcare/vetcare-api"
-  digest: "sha256:ad9c05d85204e0038fc169c1e0cce2b22c8ee00068ad40839230b0579505f846"
+  digest: "sha256:9b2567fbc64c783fbcaf38bce64035f3ed2304709dc9928d238b60375c7c94f3"
 autoscaling:
   minReplicas: 2
   maxReplicas: 30
