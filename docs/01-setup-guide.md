@@ -214,7 +214,7 @@ port-forwards, reconnects any that drop, and prints the passwords.
 
 | Tool | URL | Login |
 |------|-----|-------|
-| Argo CD | http://localhost:8080 | user `admin`, password printed by the script |
+| Argo CD | http://localhost:8090 | user `admin`, password printed by the script |
 | Grafana | http://localhost:3000 | user `admin`, password printed by the script |
 | Prometheus | http://localhost:9091 | none |
 | Alertmanager | http://localhost:9093 | none |
@@ -235,7 +235,7 @@ kubectl config use-context vetcare-dev
 
 | Tool | Command |
 |------|---------|
-| Argo CD | `kubectl -n argocd port-forward svc/argocd-server 8080:80` |
+| Argo CD | `kubectl -n argocd port-forward svc/argocd-server 8090:80` |
 | Grafana | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80` |
 | Prometheus | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9091:9090` |
 | Alertmanager | `kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9093` |
@@ -316,7 +316,7 @@ terraform init
 terraform apply -var subscription_id=<your-azure-subscription-id>
 $(terraform output -raw get_credentials)
 
-argocd login localhost:8080 --username admin --password <argocd-password> --insecure   # with the port-forward open
+argocd login localhost:8090 --username admin --password <argocd-password> --insecure   # with the port-forward open
 argocd cluster add vetcare-aks --name aks --label cloud=azure
 kubectl --context vetcare-dev apply -f ../../gitops/multicluster/aks.yaml
 ```

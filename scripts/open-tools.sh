@@ -50,7 +50,7 @@ forward() {
 }
 
 say "Starting port-forwards (logs in $LOGS)"
-forward "Argo CD"      argocd        argocd-server                     8080 80   "(installed by Terraform)"
+forward "Argo CD"      argocd        argocd-server                     8090 80   "(installed by Terraform)"
 forward "Grafana"      monitoring    kube-prometheus-stack-grafana     3000 80   kube-prometheus-stack
 forward "Prometheus"   monitoring    kube-prometheus-stack-prometheus  9091 9090 kube-prometheus-stack
 forward "Alertmanager" monitoring    kube-prometheus-stack-alertmanager 9093 9093 kube-prometheus-stack
