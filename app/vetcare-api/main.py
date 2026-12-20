@@ -107,6 +107,9 @@ class PostgresStore:
         )
         self.pool = ConnectionPool(conninfo, min_size=1, max_size=int(os.getenv("DB_POOL_SIZE", "10")), open=True)
         with self.pool.connection() as c:
+            # Several pods start at once. "CREATE TABLE IF NOT EXISTS" is not safe to run in parallel in
+            # Postgres (duplicate key on pg_type), so pods take turns with a lock that is released at commit.
+            c.execute("SELECT pg_advisory_xact_lock(hashtext('vetcare-schema'))")
             c.execute(
                 """CREATE TABLE IF NOT EXISTS appointments (
                     id UUID PRIMARY KEY, owner_name TEXT NOT NULL, owner_email TEXT NOT NULL,
