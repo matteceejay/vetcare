@@ -1,13 +1,13 @@
 # AKS (Azure) demo cluster. A light copy of VetCare: in-memory storage, no AWS services.
 # CI writes the image block (GHCR copy of the same signed image).
 image:
-  repository: ""
-  digest: ""
-database: { enabled: false }
-ingress: { enabled: false }
-metrics: { enabled: false }
-tracing: { enabled: false }
-vpa: { enabled: false }
+  repository: "ghcr.io/matteceejay/vetcare/vetcare-api"
+  digest: "sha256:ad9c05d85204e0038fc169c1e0cce2b22c8ee00068ad40839230b0579505f846"
+database: {enabled: false}
+ingress: {enabled: false}
+metrics: {enabled: false}
+tracing: {enabled: false}
+vpa: {enabled: false}
 graviton: false
 spot: false
-autoscaling: { minReplicas: 2, maxReplicas: 5 }
+autoscaling: {minReplicas: 2, maxReplicas: 5}
