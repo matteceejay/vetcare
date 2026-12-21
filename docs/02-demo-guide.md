@@ -243,6 +243,11 @@ kubectl -n vetcare get pdb vetcare-api -o jsonpath='{.spec.maxUnavailable}'; ech
 
 In the Argo CD UI, *History and Rollback* shows the self-heal.
 
+Talking point: self-heal is not always what you want. The load balancer controller's chart makes a
+new webhook certificate on every render, so a blind self-heal swapped its CA and blocked every
+Service in the cluster. `gitops/platform/values.yaml` uses `ignoreDifferences` (with
+`RespectIgnoreDifferences=true`) so Argo CD leaves generated secrets alone.
+
 **Show a canary that rolls back by itself**
 
 1. Start light traffic: `PEAK=60 scripts/spike-demo.sh dev` (in another terminal).

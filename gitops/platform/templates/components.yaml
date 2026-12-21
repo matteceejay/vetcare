@@ -31,7 +31,10 @@ spec:
     retry:
       limit: 10
       backoff: { duration: 30s, factor: 2, maxDuration: 5m }
-    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+    syncOptions: [CreateNamespace=true, ServerSideApply=true, RespectIgnoreDifferences=true]
+  {{- with $c.ignoreDifferences }}
+  ignoreDifferences: {{- toYaml . | nindent 4 }}
+  {{- end }}
 ---
 {{- end }}
 {{- end }}

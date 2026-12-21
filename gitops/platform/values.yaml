@@ -48,6 +48,22 @@ components:
       region: {{ .Values.region }}
       vpcId: {{ .Values.vpcId }}
       serviceAccount: { name: aws-load-balancer-controller }
+    # The chart makes a new self-signed webhook certificate every time Argo CD renders it.
+    # Without this, a re-render swaps the CA in the webhook config but not the cert the pods
+    # serve, every Service create then fails with "x509: certificate signed by unknown
+    # authority", and every later wave stalls. Keep whatever was created first.
+    ignoreDifferences:
+      - kind: Secret
+        name: aws-load-balancer-tls
+        jsonPointers: [/data]
+      - group: admissionregistration.k8s.io
+        kind: MutatingWebhookConfiguration
+        name: aws-load-balancer-webhook
+        jqPathExpressions: [".webhooks[].clientConfig.caBundle"]
+      - group: admissionregistration.k8s.io
+        kind: ValidatingWebhookConfiguration
+        name: aws-load-balancer-webhook
+        jqPathExpressions: [".webhooks[].clientConfig.caBundle"]
 
   external-secrets:
     wave: 0
