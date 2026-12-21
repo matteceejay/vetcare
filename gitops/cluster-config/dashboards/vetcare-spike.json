@@ -178,7 +178,7 @@
                       "group": "prometheus",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum by (species) (rate(vetcare_appointments_total{namespace=\"vetcare\",service=\"vaccination\"}[1m])) * 60",
+                        "expr": "(sum by (species) (rate(vetcare_appointments_total{namespace=\"vetcare\", service=\"vaccination\"}[1m])) * 60) or vector(0)",
                         "legendFormat": "{{species}}"
                       },
                       "version": "v0"
