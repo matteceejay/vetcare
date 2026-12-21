@@ -15,12 +15,18 @@ variable "platform_values" {
   type        = any
 }
 
+# Log in to public ECR so the Karpenter chart pull isn't rate-limited (429).
+# Public ECR auth tokens are only issued in us-east-1 (this stack's region).
+data "aws_ecrpublic_authorization_token" "this" {}
+
 resource "helm_release" "karpenter" {
-  name       = "karpenter"
-  namespace  = "kube-system"
-  repository = "oci://public.ecr.aws/karpenter"
-  chart      = "karpenter"
-  version    = var.karpenter_version
+  name                = "karpenter"
+  namespace           = "kube-system"
+  repository          = "oci://public.ecr.aws/karpenter"
+  repository_username = data.aws_ecrpublic_authorization_token.this.user_name
+  repository_password = data.aws_ecrpublic_authorization_token.this.password
+  chart               = "karpenter"
+  version             = var.karpenter_version
 
   values = [yamlencode({
     settings = {
