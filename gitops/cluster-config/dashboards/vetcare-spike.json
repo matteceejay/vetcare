@@ -405,7 +405,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(\n  sum(rate(http_request_duration_seconds_count{namespace=\"vetcare\", status=~\"5..\"}[1m]))\n  /\n  sum(rate(http_request_duration_seconds_count{namespace=\"vetcare\"}[1m]))\n) or vector(0)",
+                        "expr": "(\n  sum(rate(http_requests_total{namespace=\"vetcare\", status=~\"5..\"}[1m]))\n  /\n  sum(rate(http_requests_total{namespace=\"vetcare\"}[1m]))\n) or vector(0)",
                         "legendFormat": "",
                         "range": true
                       },
@@ -475,11 +475,12 @@
                       },
                       {
                         "color": "red",
-                        "value": 1
+                        "value": 0.01
                       }
                     ]
                   },
-                  "unit": "percentunit"
+                  "unit": "percentunit",
+                  "min": 0
                 },
                 "overrides": []
               },
@@ -915,7 +916,7 @@
                       "group": "prometheus",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum(rate(http_requests_total{namespace=\"vetcare\",status=\"503\"}[1m]))",
+                        "expr": "sum(rate(http_requests_total{namespace=\"vetcare\", status=\"503\"}[1m])) or vector(0)",
                         "legendFormat": "503/s"
                       },
                       "version": "v0"
@@ -988,7 +989,8 @@
                       }
                     ]
                   },
-                  "unit": "short"
+                  "unit": "reqps",
+                  "min": 0
                 },
                 "overrides": []
               },
