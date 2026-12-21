@@ -32,7 +32,7 @@ spec:
         - { key: karpenter.sh/capacity-type, operator: In, values: {{ toJson .Values.karpenter.capacityTypes }} }
         - { key: karpenter.k8s.aws/instance-category, operator: In, values: [c, m, r] }
         - { key: karpenter.k8s.aws/instance-generation, operator: Gt, values: ["5"] }
-        - { key: karpenter.k8s.aws/instance-size, operator: NotIn, values: [metal, 24xlarge, 32xlarge, 48xlarge] }
+        - { key: karpenter.k8s.aws/instance-size, operator: NotIn, values: [nano, micro, small, medium, metal, 24xlarge, 32xlarge, 48xlarge] }   # medium = 8 pods max; daemonsets alone take 7
   limits:
     cpu: "64"
   disruption:
@@ -55,7 +55,7 @@ spec:
         - { key: karpenter.sh/capacity-type, operator: In, values: {{ toJson .Values.karpenter.capacityTypes }} }
         - { key: karpenter.k8s.aws/instance-category, operator: In, values: [c, m, r] }
         - { key: karpenter.k8s.aws/instance-generation, operator: Gt, values: ["6"] }
-        - { key: karpenter.k8s.aws/instance-size, operator: NotIn, values: [metal, 24xlarge, 32xlarge, 48xlarge] }
+        - { key: karpenter.k8s.aws/instance-size, operator: NotIn, values: [nano, micro, small, medium, metal, 24xlarge, 32xlarge, 48xlarge] }   # medium = 8 pods max; daemonsets alone take 7
   limits:
     cpu: "128"
   disruption:

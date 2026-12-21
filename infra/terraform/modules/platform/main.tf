@@ -64,6 +64,17 @@ resource "helm_release" "argocd" {
           end
           return hs
         EOT
+        # Velero copies the Schedule's labels onto each Backup, so Argo CD counts every backup
+        # as part of the velero app. A backup that runs before the team namespaces exist ends
+        # PartiallyFailed and would hold the velero app (and every later wave) at Degraded.
+        # A backup is a record of the past, not desired state: never let it set app health.
+        "resource.customizations.health.velero.io_Backup" = <<-EOT
+          hs = { status = "Healthy", message = "" }
+          if obj.status ~= nil and obj.status.phase ~= nil then
+            hs.message = "backup " .. obj.status.phase
+          end
+          return hs
+        EOT
       }
     }
     controller     = { metrics = { enabled = true } }
