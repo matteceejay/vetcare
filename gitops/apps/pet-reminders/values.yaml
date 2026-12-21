@@ -1,0 +1,9 @@
+# Chart options: gitops/charts/service/values.yaml
+port: 8080
+ingress:
+  enabled: false
+  path: /
+database:
+  enabled: true
+secrets:
+  generated: []
