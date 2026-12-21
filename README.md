@@ -51,4 +51,3 @@ infra/terraform/      AWS: VPC, EKS, RDS, IAM, backups (global + live/<env>)
 infra/aks/            optional Azure cluster for the multi-cloud demo
 load-test/            k6 vaccination spike
 scripts/              up, down, status, open-tools, demos and drills
-```

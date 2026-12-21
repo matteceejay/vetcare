@@ -373,7 +373,16 @@ components:
           # The chart starts Backstage with ONLY this config (not the image's defaults),
           # so every required key must be here. Without app.title the UI shows
           # "Missing required config value at 'app.title'".
-          app: { title: VetCare Developer Portal, baseUrl: http://localhost:7007 }
+          app:
+            title: VetCare Developer Portal
+            baseUrl: http://localhost:7007
+            packages: all          # turn on every frontend plugin in the image (else: "No implementation available for apiRef{plugin.notifications.service}")
+            extensions:
+              - page:catalog: { config: { path: / } }   # catalog is the home page (else "/" is a 404)
+          techdocs:
+            builder: local
+            generator: { runIn: local }   # no Docker inside the pod
+            publisher: { type: local }
           organization: { name: VetCare }
           backend:
             baseUrl: http://localhost:7007
