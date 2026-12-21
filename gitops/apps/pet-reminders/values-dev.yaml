@@ -1,4 +1,4 @@
 # dev only. CI writes the image block.
 image:
-  repository: ""
-  digest: ""
+  repository: "911167920081.dkr.ecr.us-east-1.amazonaws.com/vetcare/pet-reminders"
+  digest: "sha256:7d954c089d373a63d74e10af290a5a99a0b61f7f9d47c9631a789a478dd746f3"
