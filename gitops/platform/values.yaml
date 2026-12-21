@@ -370,7 +370,11 @@ components:
       backstage:
         extraEnvVarsSecrets: [backstage-github]
         appConfig:
-          app: { baseUrl: http://localhost:7007 }
+          # The chart starts Backstage with ONLY this config (not the image's defaults),
+          # so every required key must be here. Without app.title the UI shows
+          # "Missing required config value at 'app.title'".
+          app: { title: VetCare Developer Portal, baseUrl: http://localhost:7007 }
+          organization: { name: VetCare }
           backend:
             baseUrl: http://localhost:7007
             database: { client: better-sqlite3, connection: ":memory:" }
