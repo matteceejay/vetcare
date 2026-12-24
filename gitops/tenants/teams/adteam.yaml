@@ -1,0 +1,7 @@
+name: adteam
+description: running add application on the cluster
+budgetUSD: 100
+quota:
+  cpu: "10"
+  memory: 20Gi
+  pods: "50"
