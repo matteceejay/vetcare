@@ -5,6 +5,3 @@ image:
 autoscaling:
   minReplicas: 2
   maxReplicas: 30
-
-env:
-  FAILURE_RATE: "0.3"
