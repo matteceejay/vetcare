@@ -1,4 +1,4 @@
-"""${{ values.name }}: ${{ values.description }}"""
+# ${{ values.name }}: ${{ values.description }}
 
 from fastapi import FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
