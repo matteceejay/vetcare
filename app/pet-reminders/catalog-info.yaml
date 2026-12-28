@@ -2,7 +2,7 @@ apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
   name: pet-reminders
-  description: something real, as last time it was "na"
+  description: Sends vaccination and checkup reminders to pet owners
 spec:
   type: service
   lifecycle: experimental

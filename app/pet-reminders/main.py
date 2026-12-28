@@ -1,4 +1,4 @@
-"""pet-reminders: something real, as last time it was "na""""
+# pet-reminders: Sends vaccination and checkup reminders to pet owners
 
 from fastapi import FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
