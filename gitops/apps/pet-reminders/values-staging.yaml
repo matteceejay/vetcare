@@ -1,0 +1,4 @@
+# staging only. CI writes the image block.
+image:
+  repository: ""
+  digest: ""
