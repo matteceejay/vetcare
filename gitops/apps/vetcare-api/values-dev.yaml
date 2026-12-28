@@ -8,3 +8,4 @@ autoscaling:
 
 env:
   DEMO_RELEASE: "good-1"
+  FAILURE_RATE: "0.4"
