@@ -2,7 +2,7 @@
 # CI writes the image block (GHCR copy of the same signed image).
 image:
   repository: "ghcr.io/matteceejay/vetcare/vetcare-api"
-  digest: "sha256:d30d84ea83c82d98cf2d745f22516b2cb3f9562969673da01cccbd84bfe7a2ee"
+  digest: "sha256:a8bd84c01b34ddb5945e3a186e11cc07efb873e91fc5b99e4be3a07479001f2e"
 database: {enabled: false}
 ingress: {enabled: false}
 metrics: {enabled: false}
