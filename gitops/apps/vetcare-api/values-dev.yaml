@@ -7,4 +7,6 @@ autoscaling:
   maxReplicas: 30
 env:
   DEMO_RELEASE: "good-1"
-  FAILURE_RATE: "0.4"
+  # FAILURE_RATE: "0.4"
+
+  FAILURE_RATE: "0"
