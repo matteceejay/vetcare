@@ -3,7 +3,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-FROM python:3.8.0-slim-buster
+FROM python:3.14-slim
 RUN useradd --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=build /install /usr/local
